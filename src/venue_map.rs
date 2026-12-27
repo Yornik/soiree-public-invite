@@ -19,16 +19,16 @@ use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{Mutex, RwLock};
 
-/// Fixed zoom level for the embedded 5x3 OpenStreetMap tile mosaic.
+/// Fixed zoom level for the embedded 3x3 OpenStreetMap tile mosaic.
 pub const MAP_ZOOM: u8 = 16;
 
-/// Number of tile columns in the 5x3 grid (`1280px` wide at native 1:1 DPI).
-pub const TILE_COLS: usize = 5;
+/// Number of tile columns in the 3x3 grid (`768px` wide at native 1:1 DPI).
+pub const TILE_COLS: usize = 3;
 
-/// Number of tile rows in the 5x3 grid (`768px` tall at native 1:1 DPI).
+/// Number of tile rows in the 3x3 grid (`768px` tall at native 1:1 DPI).
 pub const TILE_ROWS: usize = 3;
 
-/// Number of tiles in the 5x3 grid (`0..15`).
+/// Number of tiles in the 3x3 grid (`0..9`).
 pub const TILE_COUNT: usize = TILE_COLS * TILE_ROWS;
 
 /// Default Nominatim search endpoint.
@@ -124,7 +124,7 @@ struct Inner {
     tile_lock: Arc<Mutex<()>>,
 }
 
-/// Shared, cheaply cloneable venue geocoder and 5x3 tile cache.
+/// Shared, cheaply cloneable venue geocoder and 3x3 tile cache.
 #[derive(Clone)]
 pub struct VenueMapService {
     inner: Inner,
@@ -172,7 +172,7 @@ impl VenueMapService {
         self.resolve(address).await.map(|r| r.metadata)
     }
 
-    /// Fetch and cache PNG bytes for tile `idx` (`0..15`) of the given address.
+    /// Fetch and cache PNG bytes for tile `idx` (`0..9`) of the given address.
     /// Returns `None` for out-of-range indices, unknown addresses, or upstream errors.
     pub async fn tile(&self, address: &str, idx: usize) -> Option<Vec<u8>> {
         if idx >= TILE_COUNT {
@@ -383,9 +383,9 @@ async fn read_body_capped(
     Ok(buf)
 }
 
-/// Compute the 5x3 Slippy Map tile coordinates around `(lat, lon)` and the
+/// Compute the 3x3 Slippy Map tile coordinates around `(lat, lon)` and the
 /// exact percentage position `(pin_x_pct, pin_y_pct)` of the pin within that
-/// 5x3 mosaic (`1280x768` px at native 1x resolution).
+/// 3x3 mosaic (`768x768` px at native 1x resolution).
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 fn tile_grid(lat: f64, lon: f64, zoom: u8) -> ([TileCoord; TILE_COUNT], f64, f64) {
     let tiles_per_axis = 1_u32 << zoom;
@@ -403,15 +403,15 @@ fn tile_grid(lat: f64, lon: f64, zoom: u8) -> ([TileCoord; TILE_COUNT], f64, f64
     let cx = x_float.floor() as i64;
     let cy = y_float.floor() as i64;
 
-    let pin_left_pct = ((2.0 + (x_float - x_float.floor())) / 5.0) * 100.0;
+    let pin_left_pct = ((1.0 + (x_float - x_float.floor())) / 3.0) * 100.0;
     let pin_top_pct = ((1.0 + (y_float - y_float.floor())) / 3.0) * 100.0;
 
     let mut tiles = [TileCoord { x: 0, y: 0 }; TILE_COUNT];
     for (slot, (row, col)) in tiles
         .iter_mut()
-        .zip((0_i64..3).flat_map(|r| (0_i64..5).map(move |c| (r, c))))
+        .zip((0_i64..3).flat_map(|r| (0_i64..3).map(move |c| (r, c))))
     {
-        let tx = (cx + col - 2).rem_euclid(axis_len) as u32;
+        let tx = (cx + col - 1).rem_euclid(axis_len) as u32;
         let ty = (cy + row - 1).clamp(0, max_idx) as u32;
         *slot = TileCoord { x: tx, y: ty };
     }
@@ -433,13 +433,13 @@ mod tests {
     #[test]
     fn tile_grid_centers_pin_inside_middle_tile() {
         let (tiles, pin_x, pin_y) = tile_grid(52.052_940_4, 4.323_790_1, MAP_ZOOM);
-        assert!((40.0..60.0).contains(&pin_x));
+        assert!((33.33..66.67).contains(&pin_x));
         assert!((33.33..66.67).contains(&pin_y));
-        // Rijswijk (52.0529404, 4.3237901) at zoom 16 lies in tile (33555, 21631), index 7 in 5x3.
-        let center = tiles.get(7).copied().unwrap_or(TileCoord { x: 0, y: 0 });
+        // Rijswijk (52.0529404, 4.3237901) at zoom 16 lies in tile (33555, 21631), index 4 in 3x3.
+        let center = tiles.get(4).copied().unwrap_or(TileCoord { x: 0, y: 0 });
         assert_eq!(center.x, 33_555);
         assert_eq!(center.y, 21_631);
-        assert_eq!(tiles.first().map(|t| (t.x, t.y)), Some((33_553, 21_630)));
-        assert_eq!(tiles.last().map(|t| (t.x, t.y)), Some((33_557, 21_632)));
+        assert_eq!(tiles.first().map(|t| (t.x, t.y)), Some((33_554, 21_630)));
+        assert_eq!(tiles.last().map(|t| (t.x, t.y)), Some((33_556, 21_632)));
     }
 }

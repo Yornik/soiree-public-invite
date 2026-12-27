@@ -1116,7 +1116,7 @@
     if (!grid || !viewport || !pin) {
       return;
     }
-    const gridW = 1280;
+    const gridW = 768;
     const gridH = 768;
     const vw = viewport.clientWidth;
     const vh = viewport.clientHeight;
@@ -1207,7 +1207,7 @@
 
     const version = encodeURIComponent(String(meta.version || ""));
     let failed = false;
-    for (let i = 0; i < 15; i += 1) {
+    for (let i = 0; i < 9; i += 1) {
       const img = document.createElement("img");
       img.width = 256;
       img.height = 256;

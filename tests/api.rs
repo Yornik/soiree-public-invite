@@ -1296,7 +1296,7 @@ async fn venue_map_proxies_and_caches_and_respects_redaction() {
     // Out-of-range index returns 404.
     let bad = app
         .oneshot(
-            Request::get("/api/v1/venue-map/tile/15")
+            Request::get("/api/v1/venue-map/tile/9")
                 .body(Body::empty())
                 .unwrap(),
         )
