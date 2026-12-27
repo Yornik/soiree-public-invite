@@ -12,3 +12,4 @@ pub mod models;
 pub mod rate_limit;
 pub mod router;
 pub mod state;
+pub mod venue_map;

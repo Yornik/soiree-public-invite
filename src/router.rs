@@ -40,6 +40,11 @@ pub fn app(state: AppState) -> Router {
         .route("/readyz", get(handlers::readyz))
         // Public guest API
         .route("/api/v1/event", get(handlers::get_public_event))
+        .route("/api/v1/venue-map", get(handlers::get_venue_map))
+        .route(
+            "/api/v1/venue-map/tile/{idx}",
+            get(handlers::get_venue_map_tile),
+        )
         .route("/api/v1/invite/lookup", post(handlers::lookup_invite))
         .route("/api/v1/rsvp", post(handlers::submit_initial_rsvp))
         .route("/api/v1/otp/request", post(handlers::request_otp))

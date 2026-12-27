@@ -24,6 +24,7 @@
       labelVenue: "Location",
       openInMaps: "Open in maps",
       openStreetMap: "OpenStreetMap",
+      venueMapKicker: "VENUE MAP",
       labelDressCode: "Attire",
       labelDeadline: "Reply by",
       labelGifts: "Gifts",
@@ -110,6 +111,7 @@
       labelVenue: "Locatie",
       openInMaps: "Open in kaarten",
       openStreetMap: "OpenStreetMap",
+      venueMapKicker: "LOCATIEKAART",
       labelDressCode: "Kleding",
       labelDeadline: "Reageer voor",
       labelGifts: "Cadeaus",
@@ -196,6 +198,7 @@
       labelVenue: "Lokasi",
       openInMaps: "Buka di peta",
       openStreetMap: "OpenStreetMap",
+      venueMapKicker: "PETA LOKASI",
       labelDressCode: "Busana",
       labelDeadline: "Balas sebelum",
       labelGifts: "Hadiah",
@@ -421,13 +424,13 @@
     const mapLinks = $("venue-map-links");
     const canMap = addrParts.length > 0 && !(state.capabilities && state.capabilities.details_redacted);
     if (canMap) {
-      const encoded = encodeURIComponent(addrText);
-      const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
-        (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-      $("venue-map-link").href = isIOS
-        ? `https://maps.apple.com/?q=${encoded}`
-        : `geo:0,0?q=${encoded}`;
-      $("venue-osm-link").href = `https://www.openstreetmap.org/search?query=${encoded}`;
+      const nativeHref = buildNativeMapHref(addrText);
+      const osmSearchHref = `https://www.openstreetmap.org/search?query=${encodeURIComponent(addrText)}`;
+      $("venue-map-link").href = nativeHref;
+      $("venue-osm-link").href = osmSearchHref;
+      loadVenueMap(s.venue_name || "", addrText, nativeHref, osmSearchHref);
+    } else {
+      resetVenueMap();
     }
     mapLinks.hidden = !canMap;
 
@@ -1098,6 +1101,148 @@
     } else {
       showRespondSubpanel("lookup");
     }
+  }
+
+  let loadedVenueMapKey = "";
+  let venueMapPinPct = null;
+
+  function layoutVenueMap() {
+    if (!venueMapPinPct) {
+      return;
+    }
+    const grid = $("venue-map-grid");
+    const viewport = grid ? grid.parentElement : null;
+    const pin = viewport ? viewport.querySelector(".venue-map-pin") : null;
+    if (!grid || !viewport || !pin) {
+      return;
+    }
+    const gridW = 1280;
+    const gridH = 768;
+    const vw = viewport.clientWidth;
+    const vh = viewport.clientHeight;
+    if (vw <= 0 || vh <= 0) {
+      return;
+    }
+    const pinPxX = (venueMapPinPct.x / 100) * gridW;
+    const pinPxY = (venueMapPinPct.y / 100) * gridH;
+    const gridLeft = Math.min(0, Math.max(vw - gridW, vw / 2 - pinPxX));
+    const gridTop = Math.min(0, Math.max(vh - gridH, vh / 2 - pinPxY));
+    grid.style.left = `${gridLeft.toFixed(1)}px`;
+    grid.style.top = `${gridTop.toFixed(1)}px`;
+    pin.style.left = `${(gridLeft + pinPxX).toFixed(1)}px`;
+    pin.style.top = `${(gridTop + pinPxY).toFixed(1)}px`;
+  }
+
+  window.addEventListener("resize", layoutVenueMap);
+
+  function buildNativeMapHref(addrText) {
+    const encoded = encodeURIComponent(addrText);
+    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    return isIOS
+      ? `https://maps.apple.com/?q=${encoded}`
+      : `geo:0,0?q=${encoded}`;
+  }
+
+  function formatCoords(lat, lon) {
+    const ns = lat >= 0 ? "N" : "S";
+    const ew = lon >= 0 ? "E" : "W";
+    return `${Math.abs(lat).toFixed(4)}\u00b0 ${ns}, ${Math.abs(lon).toFixed(4)}\u00b0 ${ew}`;
+  }
+
+  function resetVenueMap() {
+    loadedVenueMapKey = "";
+    venueMapPinPct = null;
+    const section = $("venue-map-section");
+    if (section) {
+      section.hidden = true;
+    }
+    const grid = $("venue-map-grid");
+    if (grid) {
+      grid.replaceChildren();
+    }
+  }
+
+  async function loadVenueMap(venueName, addrText, nativeHref, osmSearchHref) {
+    const key = `${venueName}|${addrText}`;
+    if (loadedVenueMapKey === key) {
+      return;
+    }
+    loadedVenueMapKey = key;
+
+    let meta;
+    try {
+      const resp = await fetch("/api/v1/venue-map", {
+        method: "GET",
+        headers: { Accept: "application/json" },
+      });
+      if (!resp.ok) {
+        resetVenueMap();
+        loadedVenueMapKey = key;
+        return;
+      }
+      meta = await resp.json();
+    } catch (_err) {
+      resetVenueMap();
+      return;
+    }
+
+    if (loadedVenueMapKey !== key) {
+      return;
+    }
+
+    const section = $("venue-map-section");
+    const grid = $("venue-map-grid");
+    const osmUrl = typeof meta.osm_url === "string" && meta.osm_url ? meta.osm_url : osmSearchHref;
+    const attrUrl = typeof meta.attribution_url === "string" ? meta.attribution_url : osmUrl;
+    const pinX = Number(meta.pin_x_pct);
+    const pinY = Number(meta.pin_y_pct);
+    if (!Number.isFinite(pinX) || !Number.isFinite(pinY)) {
+      resetVenueMap();
+      return;
+    }
+
+    venueMapPinPct = { x: pinX, y: pinY };
+    grid.replaceChildren();
+
+    const version = encodeURIComponent(String(meta.version || ""));
+    let failed = false;
+    for (let i = 0; i < 15; i += 1) {
+      const img = document.createElement("img");
+      img.width = 256;
+      img.height = 256;
+      img.alt = "";
+      img.decoding = "async";
+      img.src = `/api/v1/venue-map/tile/${i}?v=${version}`;
+      img.addEventListener("error", () => {
+        if (!failed) {
+          failed = true;
+          resetVenueMap();
+          loadedVenueMapKey = key;
+        }
+      });
+      grid.appendChild(img);
+    }
+
+    $("venue-map-title").textContent = venueName || addrText;
+    $("venue-map-address").textContent = venueName ? addrText : "";
+    $("venue-map-address").hidden = !venueName;
+    $("venue-map-frame-link").href = nativeHref;
+    $("venue-map-card-link").href = nativeHref;
+    $("venue-map-card-osm").href = osmUrl;
+    $("venue-osm-link").href = osmUrl;
+    $("venue-map-attr").href = attrUrl;
+
+    const coordsEl = $("venue-map-coords");
+    if (Number.isFinite(meta.lat) && Number.isFinite(meta.lon)) {
+      coordsEl.textContent = formatCoords(meta.lat, meta.lon);
+      coordsEl.hidden = false;
+    } else {
+      coordsEl.hidden = true;
+    }
+
+    section.hidden = false;
+    layoutVenueMap();
   }
 
   document.addEventListener("DOMContentLoaded", init);

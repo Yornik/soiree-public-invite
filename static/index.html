@@ -91,6 +91,35 @@
         </aside>
       </section>
 
+      <!-- Embedded Venue Map (server-proxied OpenStreetMap tiles, zero third-party browser origins) -->
+      <section class="venue-map-band" id="venue-map-section" aria-label="Venue map" hidden>
+        <a class="venue-map-frame" id="venue-map-frame-link" href="#">
+          <div class="venue-map-viewport">
+            <div class="venue-map-grid" id="venue-map-grid" aria-hidden="true"></div>
+            <svg class="venue-map-pin" viewBox="0 0 32 42" width="30" height="40" aria-hidden="true">
+              <circle class="pin-halo" cx="16" cy="36" r="5" />
+              <path class="pin-body" d="M16 1C8.82 1 3 6.82 3 14c0 9.5 13 24 13 24s13-14.5 13-24C29 6.82 23.18 1 16 1z" />
+              <circle class="pin-core" cx="16" cy="14" r="4.5" />
+            </svg>
+            <span class="venue-map-coords" id="venue-map-coords" hidden></span>
+          </div>
+        </a>
+        <div class="venue-map-caption">
+          <div class="venue-map-meta">
+            <span class="mono-kicker" data-i18n="venueMapKicker">VENUE MAP</span>
+            <p class="venue-map-title" id="venue-map-title"></p>
+            <p class="venue-map-address" id="venue-map-address"></p>
+          </div>
+          <div class="venue-map-actions">
+            <div class="ledger-links">
+              <a id="venue-map-card-link" class="inline-link" href="#" data-i18n="openInMaps">Open in maps</a>
+              <a id="venue-map-card-osm" class="inline-link" href="#" target="_blank" rel="noopener noreferrer" data-i18n="openStreetMap">OpenStreetMap</a>
+            </div>
+            <a id="venue-map-attr" class="venue-map-attr" href="#" target="_blank" rel="noopener noreferrer">&copy; OpenStreetMap contributors</a>
+          </div>
+        </div>
+      </section>
+
       <!-- Double rule divider -->
       <hr class="double-rule" id="editorial-divider" hidden>
 

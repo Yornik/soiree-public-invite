@@ -14,6 +14,7 @@ use crate::{
     config::Config,
     email::{MailOutcome, Mailer},
     rate_limit::RateLimiter,
+    venue_map::VenueMapService,
 };
 
 /// Monotonic counters exposed on the internal `/metrics` listener.
@@ -110,4 +111,5 @@ pub struct AppState {
     pub mailer: Mailer,
     pub metrics: Arc<Metrics>,
     pub limiters: Arc<EdgeRateLimiters>,
+    pub venue_map: VenueMapService,
 }
