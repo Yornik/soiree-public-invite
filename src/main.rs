@@ -12,6 +12,7 @@ use soiree_public_invite::{
     email::Mailer,
     metrics, router,
     state::{AppState, EdgeRateLimiters, Metrics},
+    venue_map::VenueMapService,
 };
 
 #[tokio::main]
@@ -52,6 +53,14 @@ async fn main() -> ExitCode {
         );
     }
 
+    let venue_map = match VenueMapService::new() {
+        Ok(m) => m,
+        Err(error) => {
+            log::error!("failed to initialize venue map HTTP client: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+
     let state = AppState {
         event_cache: CachedEvent::new(config.event_cache_ttl),
         config: Arc::clone(&config),
@@ -59,6 +68,7 @@ async fn main() -> ExitCode {
         mailer,
         metrics: metrics_store,
         limiters: Arc::new(EdgeRateLimiters::default()),
+        venue_map,
     };
 
     let public_listener = match TcpListener::bind(config.listen_addr).await {

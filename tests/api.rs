@@ -38,6 +38,7 @@ use soiree_public_invite::{
     rate_limit::RateLimiter,
     router,
     state::{AppState, EdgeRateLimiters, Metrics},
+    venue_map::VenueMapService,
 };
 
 struct MockBackend {
@@ -422,6 +423,8 @@ fn build_state_with_proxy(
     }
     let config = Arc::new(Config::from_entries(&entries).unwrap());
     let mailer = Mailer::from_config(&config).unwrap();
+    let venue_map =
+        VenueMapService::with_endpoints("http://127.0.0.1:1/search", "http://127.0.0.1:1").unwrap();
     AppState {
         config,
         backend,
@@ -429,6 +432,7 @@ fn build_state_with_proxy(
         mailer,
         metrics: Arc::new(Metrics::default()),
         limiters: Arc::new(limiters),
+        venue_map,
     }
 }
 
@@ -1168,4 +1172,174 @@ async fn hidden_details_redacts_responded_lookup_without_session() {
             .map(Vec::len),
         Some(0)
     );
+}
+
+async fn spawn_mock_osm() -> (
+    std::net::SocketAddr,
+    Arc<std::sync::atomic::AtomicUsize>,
+    Arc<std::sync::atomic::AtomicUsize>,
+) {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let geocode_hits = Arc::new(AtomicUsize::new(0));
+    let tile_hits = Arc::new(AtomicUsize::new(0));
+    let g_hits = Arc::clone(&geocode_hits);
+    let t_hits = Arc::clone(&tile_hits);
+
+    let png_bytes: &'static [u8] = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR";
+    let mock_osm = Router::new()
+        .route(
+            "/search",
+            axum::routing::get(move || {
+                let g_hits = Arc::clone(&g_hits);
+                async move {
+                    g_hits.fetch_add(1, Ordering::SeqCst);
+                    axum::Json(json!([{ "lat": "52.0905522", "lon": "5.1101284" }]))
+                }
+            }),
+        )
+        .route(
+            "/{z}/{x}/{y}",
+            axum::routing::get(move || {
+                let t_hits = Arc::clone(&t_hits);
+                async move {
+                    t_hits.fetch_add(1, Ordering::SeqCst);
+                    (
+                        StatusCode::OK,
+                        [(header::CONTENT_TYPE, "image/png")],
+                        png_bytes,
+                    )
+                }
+            }),
+        );
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, mock_osm).await.unwrap();
+    });
+    (addr, geocode_hits, tile_hits)
+}
+
+#[tokio::test]
+async fn venue_map_proxies_and_caches_and_respects_redaction() {
+    use std::sync::atomic::Ordering;
+
+    let (addr, geocode_hits, tile_hits) = spawn_mock_osm().await;
+
+    let backend = Arc::new(MockBackend::new(sample_event(true)));
+    let mut state = build_state(
+        backend.clone(),
+        None,
+        false,
+        Duration::from_mins(1),
+        EdgeRateLimiters::default(),
+    );
+    state.venue_map =
+        VenueMapService::with_endpoints(format!("http://{addr}/search"), format!("http://{addr}"))
+            .unwrap();
+    let app = router::app(state);
+
+    // Two metadata calls share one geocode fetch.
+    let r1 = app
+        .clone()
+        .oneshot(
+            Request::get("/api/v1/venue-map")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r1.status(), StatusCode::OK);
+    let meta = read_json(r1).await;
+    assert_eq!(meta.get("zoom"), Some(&json!(16)));
+    assert!(
+        meta.get("osm_url")
+            .and_then(Value::as_str)
+            .is_some_and(|u| u.contains("mlat=52.09055") && u.contains("mlon=5.11013"))
+    );
+    let r2 = app
+        .clone()
+        .oneshot(
+            Request::get("/api/v1/venue-map")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r2.status(), StatusCode::OK);
+    assert_eq!(geocode_hits.load(Ordering::SeqCst), 1);
+
+    // Two tile calls share one upstream fetch.
+    for _ in 0..2 {
+        let tr = app
+            .clone()
+            .oneshot(
+                Request::get("/api/v1/venue-map/tile/4")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(tr.status(), StatusCode::OK);
+        assert_eq!(
+            tr.headers()
+                .get(header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok()),
+            Some("image/png")
+        );
+        let bytes = tr.into_body().collect().await.unwrap().to_bytes();
+        assert!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
+    }
+    assert_eq!(tile_hits.load(Ordering::SeqCst), 1);
+
+    // Out-of-range index returns 404.
+    let bad = app
+        .oneshot(
+            Request::get("/api/v1/venue-map/tile/9")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bad.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn venue_map_hidden_when_details_redacted() {
+    use std::sync::atomic::Ordering;
+
+    let (addr, geocode_hits, _tile_hits) = spawn_mock_osm().await;
+    let backend = Arc::new(MockBackend::new(sample_event(true)));
+    let mut hidden_state = build_state(
+        backend,
+        None,
+        true,
+        Duration::from_mins(1),
+        EdgeRateLimiters::default(),
+    );
+    hidden_state.venue_map =
+        VenueMapService::with_endpoints(format!("http://{addr}/search"), format!("http://{addr}"))
+            .unwrap();
+    let hidden_app = router::app(hidden_state);
+    let hr = hidden_app
+        .clone()
+        .oneshot(
+            Request::get("/api/v1/venue-map")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(hr.status(), StatusCode::NOT_FOUND);
+    let ht = hidden_app
+        .oneshot(
+            Request::get("/api/v1/venue-map/tile/4")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ht.status(), StatusCode::NOT_FOUND);
+    assert_eq!(geocode_hits.load(Ordering::SeqCst), 0);
 }

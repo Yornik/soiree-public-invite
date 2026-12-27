@@ -161,6 +161,84 @@ pub async fn get_public_event(
     }))
 }
 
+/// Resolve the venue address string used for geocoding, or `None` when
+/// details are redacted or no street address/city is configured.
+async fn venue_map_address(
+    state: &AppState,
+    headers: &HeaderMap,
+) -> Result<Option<String>, AppError> {
+    let doc = state
+        .event_cache
+        .get_or_fetch(state.backend.as_ref(), &state.metrics)
+        .await?;
+    if state.config.hide_public_details && session_household(state, headers).await?.is_none() {
+        return Ok(None);
+    }
+    let parts: Vec<&str> = [
+        doc.settings.venue_address.trim(),
+        doc.settings.venue_city.trim(),
+    ]
+    .into_iter()
+    .filter(|s| !s.is_empty())
+    .collect();
+    if parts.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(parts.join(", ")))
+}
+
+pub async fn get_venue_map(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<crate::venue_map::VenueMapMetadata>, AppError> {
+    let Some(address) = venue_map_address(&state, &headers).await? else {
+        return Err(AppError::not_found(
+            "venue_map_unavailable",
+            "Venue map is not available.",
+        ));
+    };
+    let Some(meta) = state.venue_map.metadata(&address).await else {
+        return Err(AppError::not_found(
+            "venue_map_unavailable",
+            "Venue map could not be resolved.",
+        ));
+    };
+    Ok(Json(meta))
+}
+
+pub async fn get_venue_map_tile(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(idx): Path<usize>,
+) -> Result<Response, AppError> {
+    if idx >= crate::venue_map::TILE_COUNT {
+        return Err(AppError::not_found("tile_not_found", "Tile not found."));
+    }
+    let Some(address) = venue_map_address(&state, &headers).await? else {
+        return Err(AppError::not_found(
+            "venue_map_unavailable",
+            "Venue map is not available.",
+        ));
+    };
+    let Some(bytes) = state.venue_map.tile(&address, idx).await else {
+        return Err(AppError::service_unavailable(
+            "tile_unavailable",
+            "Map tile could not be loaded.",
+        ));
+    };
+    let cache_control = if state.config.hide_public_details {
+        "private, no-store"
+    } else {
+        "public, max-age=3600"
+    };
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "image/png")
+        .header(header::CACHE_CONTROL, cache_control)
+        .body(Body::from(bytes))
+        .map_err(|e| AppError::Internal(e.to_string()))
+}
+
 #[derive(Deserialize)]
 pub struct LookupRequest {
     #[serde(default)]
