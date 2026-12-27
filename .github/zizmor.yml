@@ -1,0 +1,9 @@
+# actionlint 1.7.12 does not yet parse GitHub's `uses: $/...` self-repository
+# syntax (rhysd/actionlint#711). Keep `./` for local reusable workflow calls
+# and silence only the `self-repository` hint on those two callers until
+# actionlint supports `$/`.
+rules:
+  self-repository:
+    ignore:
+      - ci.yml
+      - release.yml
