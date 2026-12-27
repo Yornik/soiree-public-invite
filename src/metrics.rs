@@ -1,24 +1,59 @@
 //! Prometheus metrics exposition on a dedicated internal listener (`:9090`).
 
-use std::sync::atomic::Ordering;
+use std::{
+    sync::{Arc, atomic::Ordering},
+    time::Duration,
+};
 
 use axum::{
     Router,
-    extract::State,
+    extract::{Request, State},
     http::{StatusCode, header},
+    middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::get,
 };
+use tokio::sync::Semaphore;
+use tower_http::limit::RequestBodyLimitLayer;
 
 use crate::{
     models::SummaryCounts,
     state::{AppState, Metrics},
 };
 
+const MAX_METRICS_BODY_BYTES: usize = 4 * 1024;
+const MAX_CONCURRENT_SCRAPES: usize = 16;
+const METRICS_TIMEOUT: Duration = Duration::from_secs(5);
+
 pub fn metrics_router(state: AppState) -> Router {
+    let concurrency = Arc::new(Semaphore::new(MAX_CONCURRENT_SCRAPES));
     Router::new()
         .route("/metrics", get(serve_metrics))
+        .layer(RequestBodyLimitLayer::new(MAX_METRICS_BODY_BYTES))
+        .layer(middleware::from_fn(metrics_timeout))
+        .layer(middleware::from_fn_with_state(
+            concurrency,
+            metrics_concurrency,
+        ))
         .with_state(state)
+}
+
+async fn metrics_concurrency(
+    State(semaphore): State<Arc<Semaphore>>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let Ok(_permit) = semaphore.try_acquire_owned() else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    next.run(request).await
+}
+
+async fn metrics_timeout(request: Request, next: Next) -> Response {
+    match tokio::time::timeout(METRICS_TIMEOUT, next.run(request)).await {
+        Ok(resp) => resp,
+        Err(_) => StatusCode::GATEWAY_TIMEOUT.into_response(),
+    }
 }
 
 async fn serve_metrics(State(state): State<AppState>) -> Response {

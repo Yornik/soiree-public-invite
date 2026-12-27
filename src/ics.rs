@@ -100,7 +100,10 @@ pub fn build_ics(settings: &EventSettings, base_url: &str) -> Option<String> {
         lines.push(format!("DESCRIPTION:{}", escape_ics(&description)));
     }
     if !base_url.is_empty() {
-        lines.push(format!("URL:{}", escape_ics(base_url)));
+        let safe_uri = sanitize_ics_uri(base_url);
+        if !safe_uri.is_empty() {
+            lines.push(format!("URL:{safe_uri}"));
+        }
     }
     lines.push("END:VEVENT".to_owned());
     lines.push("END:VCALENDAR".to_owned());
@@ -114,12 +117,23 @@ pub fn build_ics(settings: &EventSettings, base_url: &str) -> Option<String> {
 }
 
 fn escape_ics(raw: &str) -> String {
-    raw.replace('\\', "\\\\")
+    let normalized = raw
+        .replace('\\', "\\\\")
         .replace(';', "\\;")
         .replace(',', "\\,")
         .replace("\r\n", "\\n")
         .replace('\n', "\\n")
-        .replace('\r', "")
+        .replace('\r', "");
+    normalized.chars().filter(|c| !c.is_control()).collect()
+}
+
+/// Sanitize a URI value per RFC 5545 §3.8.4.6 without applying TEXT escaping
+/// to valid URI delimiters such as `,` and `;`.
+fn sanitize_ics_uri(raw: &str) -> String {
+    raw.trim()
+        .chars()
+        .filter(|c| !c.is_control() && !c.is_whitespace())
+        .collect()
 }
 
 /// Fold content lines at 75 octets with CRLF + single space per RFC 5545 §3.1.
@@ -151,17 +165,34 @@ mod tests {
     #[test]
     fn rfc3339_date_emits_valid_vcalendar() {
         let settings = EventSettings {
-            title: "Y & F".to_owned(),
+            title: "Ada & Bram".to_owned(),
             event_date: "2027-09-18T13:00:00+02:00".to_owned(),
-            venue_name: "Rotterdam Hall".to_owned(),
+            venue_name: "The Old Foundry".to_owned(),
             ..EventSettings::default()
         };
-        let ics = build_ics(&settings, "https://example.test");
+        let ics = build_ics(&settings, "https://rsvp.example.test");
         assert!(ics.is_some());
         if let Some(body) = ics {
             assert!(body.contains("DTSTART:20270918T110000Z\r\n"));
-            assert!(body.contains("SUMMARY:Y & F\r\n"));
-            assert!(body.contains("LOCATION:Rotterdam Hall\r\n"));
+            assert!(body.contains("SUMMARY:Ada & Bram\r\n"));
+            assert!(body.contains("LOCATION:The Old Foundry\r\n"));
+            assert!(body.contains("URL:https://rsvp.example.test\r\n"));
+        }
+    }
+
+    #[test]
+    fn neutralizes_crlf_and_control_injection_and_preserves_uri_delimiters() {
+        let settings = EventSettings {
+            title: "Celebration\r\nATTENDEE:mailto:evil@example.test\x07".to_owned(),
+            event_date: "2027-09-18".to_owned(),
+            ..EventSettings::default()
+        };
+        let ics = build_ics(&settings, "https://rsvp.example.test/a;b,c");
+        assert!(ics.is_some());
+        if let Some(body) = ics {
+            assert!(!body.contains("\r\nATTENDEE:"));
+            assert!(!body.contains('\x07'));
+            assert!(body.contains("URL:https://rsvp.example.test/a;b,c\r\n"));
         }
     }
 }

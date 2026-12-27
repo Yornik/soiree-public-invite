@@ -419,10 +419,14 @@ pub fn is_rsvp_open(rsvp_deadline: &str, now: Timestamp) -> bool {
     true
 }
 
-/// Redact sensitive location and itinerary fields when `SPI_HIDE_PUBLIC_DETAILS` is on.
+/// Redact sensitive location, contact, and itinerary fields when
+/// `SPI_HIDE_PUBLIC_DETAILS` is on.
 pub fn redact_event(mut doc: EventDocument) -> EventDocument {
+    doc.settings.venue_name.clear();
     doc.settings.venue_address.clear();
+    doc.settings.venue_city.clear();
     doc.settings.venue_notes.clear();
+    doc.settings.contact_email.clear();
     doc.schedule.clear();
     doc.faq.clear();
     doc

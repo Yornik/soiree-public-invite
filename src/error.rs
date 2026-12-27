@@ -101,29 +101,34 @@ impl AppError {
     }
 
     /// Maps an error returned by `soiree`'s internal `:8081` API onto a safe
-    /// client-facing [`AppError`].
-    pub fn from_backend_status(status: StatusCode, code: &str, message: String) -> Self {
+    /// client-facing [`AppError`] without echoing raw backend messages.
+    pub fn from_backend_status(status: StatusCode, code: &str, raw_message: &str) -> Self {
         let stable_code = map_known_code(code);
+        let safe_message = safe_client_message(stable_code, status).to_owned();
+        if !raw_message.is_empty() {
+            log::debug!("soiree backend returned {status} ({code}): {raw_message}");
+        }
         match status {
-            StatusCode::BAD_REQUEST => Self::bad_request(stable_code, message),
-            StatusCode::UNAUTHORIZED => Self::unauthorized(stable_code, message),
-            StatusCode::FORBIDDEN => Self::forbidden(stable_code, message),
-            StatusCode::NOT_FOUND => Self::not_found(stable_code, message),
-            StatusCode::CONFLICT => Self::conflict(stable_code, message),
+            StatusCode::BAD_REQUEST => Self::bad_request(stable_code, safe_message),
+            StatusCode::UNAUTHORIZED => Self::unauthorized(stable_code, safe_message),
+            StatusCode::FORBIDDEN => Self::forbidden(stable_code, safe_message),
+            StatusCode::NOT_FOUND => Self::not_found(stable_code, safe_message),
+            StatusCode::CONFLICT => Self::conflict(stable_code, safe_message),
             StatusCode::TOO_MANY_REQUESTS => {
-                Self::too_many_requests(stable_code, message, Some(60))
+                Self::too_many_requests(stable_code, safe_message, Some(60))
             }
-            StatusCode::SERVICE_UNAVAILABLE => Self::service_unavailable(stable_code, message),
-            _ => Self::Backend(format!("unexpected status {status}: {code} {message}")),
+            StatusCode::SERVICE_UNAVAILABLE => Self::service_unavailable(stable_code, safe_message),
+            _ => Self::Backend(format!("unexpected status {status}: {code}")),
         }
     }
 }
 
 fn map_known_code(raw: &str) -> &'static str {
     match raw {
-        "invite_not_found" => "invite_not_found",
+        "invite_not_found" | "not_found" => "invite_not_found",
         "invite_code_required" => "invite_code_required",
         "already_responded" => "already_responded",
+        "email_registered" => "email_registered",
         "rsvp_closed" => "rsvp_closed",
         "guests_required" => "guests_required",
         "too_many_guests" => "too_many_guests",
@@ -132,12 +137,49 @@ fn map_known_code(raw: &str) -> &'static str {
         "invalid_language" => "invalid_language",
         "invalid_status" => "invalid_status",
         "invalid_dietary_tag" => "invalid_dietary_tag",
+        "invalid_request" => "invalid_request",
         "invalid_otp" => "invalid_otp",
         "otp_expired" => "otp_expired",
         "otp_locked" => "otp_locked",
-        "otp_rate_limited" => "otp_rate_limited",
-        "session_required" => "session_required",
+        "otp_rate_limited" | "rate_limited" => "rate_limited",
+        "session_required" | "unauthorized" => "session_required",
         _ => "backend_error",
+    }
+}
+
+fn safe_client_message(code: &'static str, status: StatusCode) -> &'static str {
+    match code {
+        "invite_not_found" => "We could not find an invitation with that code.",
+        "invite_code_required" => "Enter your invite code to open your invitation.",
+        "already_responded" => {
+            "This invitation already has a reply. Request a 6-digit email code to edit it."
+        }
+        "email_registered" => {
+            "This email address already has a reply on file. Request a 6-digit code to edit it."
+        }
+        "rsvp_closed" => "The RSVP deadline has passed. Contact the organizers directly.",
+        "guests_required" => "Add at least one guest to your reply.",
+        "too_many_guests" => "Too many guests in one RSVP submission.",
+        "guest_name_required" => "Every guest needs a name.",
+        "invalid_email" => "Enter a valid email address.",
+        "invalid_language" => "Unsupported language selection.",
+        "invalid_status" => "Select an attendance status for every guest.",
+        "invalid_dietary_tag" => "One of the selected dietary options is not valid.",
+        "invalid_request" => "Check your RSVP details and try again.",
+        "invalid_otp" => "That verification code is invalid or expired.",
+        "otp_expired" => "That verification code has expired. Request a new code.",
+        "otp_locked" => "Too many incorrect codes. Request a new 6-digit code.",
+        "rate_limited" => "Too many requests. Wait a moment and try again.",
+        "session_required" => "Verify your email with a 6-digit code to edit your RSVP.",
+        _ => match status {
+            StatusCode::BAD_REQUEST => "The request could not be processed.",
+            StatusCode::UNAUTHORIZED => "Verification is required.",
+            StatusCode::FORBIDDEN => "This action is not permitted.",
+            StatusCode::NOT_FOUND => "The requested record was not found.",
+            StatusCode::CONFLICT => "This record cannot be modified in its current state.",
+            StatusCode::TOO_MANY_REQUESTS => "Too many requests. Wait a moment and try again.",
+            _ => "The invitation service is temporarily unavailable. Try again in a moment.",
+        },
     }
 }
 

@@ -4,15 +4,24 @@
 //! - 6-digit OTP verification codes for passwordless RSVP editing
 //! - RSVP confirmation and update receipts
 
-use std::fmt::Write as _;
-use std::time::Duration;
+use std::{fmt::Write as _, sync::Arc, time::Duration};
 
 use serde::Serialize;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::{
     config::Config,
     models::{EventSettings, Household},
 };
+
+/// Maximum concurrent background OTP emails dispatched to Resend.
+const MAX_CONCURRENT_OTP_EMAILS: usize = 16;
+
+/// Hard upper bound on Resend error response reads.
+const MAX_RESEND_ERROR_BYTES: usize = 64 * 1024;
+
+/// Maximum sanitized characters logged from a Resend error body.
+const MAX_LOGGED_ERROR_CHARS: usize = 256;
 
 /// Outcome of an outbound email attempt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,6 +39,7 @@ pub struct Mailer {
     api_url: String,
     from: Option<String>,
     reply_to: Option<String>,
+    otp_permits: Arc<Semaphore>,
 }
 
 #[derive(Serialize)]
@@ -62,11 +72,18 @@ impl Mailer {
             api_url: config.resend_api_url.clone(),
             from: config.email_from.clone(),
             reply_to: config.email_reply_to.clone(),
+            otp_permits: Arc::new(Semaphore::new(MAX_CONCURRENT_OTP_EMAILS)),
         })
     }
 
     pub fn is_enabled(&self) -> bool {
         self.api_key.is_some() && self.from.is_some()
+    }
+
+    /// Acquires a bounded concurrency permit for background OTP dispatch so a
+    /// burst of requests cannot spawn unbounded tasks.
+    pub fn try_acquire_otp_permit(&self) -> Option<OwnedSemaphorePermit> {
+        Arc::clone(&self.otp_permits).try_acquire_owned().ok()
     }
 
     /// Send a 6-digit OTP email for editing an existing RSVP.
@@ -77,53 +94,7 @@ impl Mailer {
         lang: &str,
         event: &EventSettings,
     ) -> MailOutcome {
-        let (subject, heading, intro, expires_note, ignore_note) = match lang {
-            "nl" => (
-                format!("Jouw verificatiecode ({code}) - {}", event.title),
-                "Verificatiecode voor je RSVP",
-                "Gebruik deze eenmalige code om je RSVP te bekijken of aan te passen:",
-                "Deze code is 10 minuten geldig en kan eenmaal worden gebruikt.",
-                "Heb je deze code niet aangevraagd? Dan kun je dit bericht veilig negeren.",
-            ),
-            "id" => (
-                format!("Kode verifikasi Anda ({code}) - {}", event.title),
-                "Kode verifikasi RSVP Anda",
-                "Gunakan kode sekali pakai ini untuk melihat atau mengubah RSVP Anda:",
-                "Kode ini berlaku selama 10 menit dan hanya dapat digunakan satu kali.",
-                "Jika Anda tidak meminta kode ini, silakan abaikan email ini.",
-            ),
-            _ => (
-                format!("Your verification code ({code}) - {}", event.title),
-                "Your RSVP edit code",
-                "Enter this one-time code to view or update your reply:",
-                "This code expires in 10 minutes and can be used once.",
-                "If you did not request this code, you can safely ignore this message.",
-            ),
-        };
-
-        let text = format!(
-            "{title}\n\n{heading}\n\n{intro}\n\n    {code}\n\n{expires_note}\n{ignore_note}\n",
-            title = event.title
-        );
-
-        let html = render_editorial_email(
-            &event.title,
-            &event.edition_label,
-            heading,
-            &format!(
-                "<p style=\"margin:0 0 20px;line-height:1.6;\">{intro}</p>\
-                 <div style=\"border:1px solid #141311;padding:20px 24px;background:#faf7f0;margin:0 0 20px;text-align:center;\">\
-                   <span style=\"font-family:'Courier New',Courier,monospace;font-size:32px;letter-spacing:0.35em;font-weight:700;color:#141311;\">{code}</span>\
-                 </div>\
-                 <p style=\"margin:0 0 8px;font-size:13px;color:#524d45;\">{expires_note}</p>\
-                 <p style=\"margin:0;font-size:13px;color:#524d45;\">{ignore_note}</p>",
-                intro = html_escape(intro),
-                code = html_escape(code),
-                expires_note = html_escape(expires_note),
-                ignore_note = html_escape(ignore_note),
-            ),
-        );
-
+        let (subject, html, text) = render_otp_parts(code, lang, event);
         self.dispatch(to, &subject, &html, &text).await
     }
 
@@ -226,11 +197,12 @@ impl Mailer {
             return MailOutcome::Skipped;
         };
 
+        let clean_subject = sanitize_header_value(subject);
         let payload = ResendRequest {
             from,
             to: [to],
             reply_to: self.reply_to.as_deref(),
-            subject,
+            subject: &clean_subject,
             html,
             text,
         };
@@ -246,8 +218,9 @@ impl Mailer {
             Ok(resp) if resp.status().is_success() => MailOutcome::Sent,
             Ok(resp) => {
                 let status = resp.status();
-                let body = resp.text().await.unwrap_or_default();
-                log::warn!("resend API returned {status}: {body}");
+                let body = read_capped_text(resp, MAX_RESEND_ERROR_BYTES).await;
+                let snippet = sanitize_log_snippet(&body, MAX_LOGGED_ERROR_CHARS);
+                log::warn!("resend API returned {status}: {snippet}");
                 MailOutcome::Failed
             }
             Err(error) => {
@@ -256,6 +229,88 @@ impl Mailer {
             }
         }
     }
+}
+
+fn render_otp_parts(code: &str, lang: &str, event: &EventSettings) -> (String, String, String) {
+    let header_title = sanitize_header_value(&event.title);
+    let (subject, heading, intro, expires_note, ignore_note) = match lang {
+        "nl" => (
+            format!("Jouw verificatiecode - {header_title}"),
+            "Verificatiecode voor je RSVP",
+            "Gebruik deze eenmalige code om je RSVP te bekijken of aan te passen:",
+            "Deze code is 15 minuten geldig en kan eenmaal worden gebruikt.",
+            "Heb je deze code niet aangevraagd? Dan kun je dit bericht veilig negeren.",
+        ),
+        "id" => (
+            format!("Kode verifikasi Anda - {header_title}"),
+            "Kode verifikasi RSVP Anda",
+            "Gunakan kode sekali pakai ini untuk melihat atau mengubah RSVP Anda:",
+            "Kode ini berlaku selama 15 menit dan hanya dapat digunakan satu kali.",
+            "Jika Anda tidak meminta kode ini, silakan abaikan email ini.",
+        ),
+        _ => (
+            format!("Your verification code - {header_title}"),
+            "Your RSVP edit code",
+            "Enter this one-time code to view or update your reply:",
+            "This code expires in 15 minutes and can be used once.",
+            "If you did not request this code, you can safely ignore this message.",
+        ),
+    };
+
+    let text = format!(
+        "{title}\n\n{heading}\n\n{intro}\n\n    {code}\n\n{expires_note}\n{ignore_note}\n",
+        title = event.title
+    );
+
+    let html = render_editorial_email(
+        &event.title,
+        &event.edition_label,
+        heading,
+        &format!(
+            "<p style=\"margin:0 0 20px;line-height:1.6;\">{intro}</p>\
+             <div style=\"border:1px solid #141311;padding:20px 24px;background:#faf7f0;margin:0 0 20px;text-align:center;\">\
+               <span style=\"font-family:'Courier New',Courier,monospace;font-size:32px;letter-spacing:0.35em;font-weight:700;color:#141311;\">{code}</span>\
+             </div>\
+             <p style=\"margin:0 0 8px;font-size:13px;color:#524d45;\">{expires_note}</p>\
+             <p style=\"margin:0;font-size:13px;color:#524d45;\">{ignore_note}</p>",
+            intro = html_escape(intro),
+            code = html_escape(code),
+            expires_note = html_escape(expires_note),
+            ignore_note = html_escape(ignore_note),
+        ),
+    );
+
+    (subject, html, text)
+}
+
+async fn read_capped_text(mut resp: reqwest::Response, max_bytes: usize) -> String {
+    let mut out = Vec::new();
+    while let Ok(Some(chunk)) = resp.chunk().await {
+        let remaining = max_bytes.saturating_sub(out.len());
+        if remaining == 0 {
+            break;
+        }
+        let take = chunk.len().min(remaining);
+        if let Some(slice) = chunk.get(..take) {
+            out.extend_from_slice(slice);
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn sanitize_header_value(raw: &str) -> String {
+    raw.chars()
+        .filter(|c| !c.is_control())
+        .collect::<String>()
+        .trim()
+        .to_owned()
+}
+
+fn sanitize_log_snippet(raw: &str, max_chars: usize) -> String {
+    raw.chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .take(max_chars)
+        .collect()
 }
 
 fn format_confirmation_rows(
@@ -332,4 +387,41 @@ fn html_escape(raw: &str) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn otp_email_omits_code_from_subject_and_states_15_minute_expiry() {
+        let settings = EventSettings {
+            title: "Ada & Bram".to_owned(),
+            ..EventSettings::default()
+        };
+        for (lang, expected_expiry) in [
+            ("nl", "15 minuten"),
+            ("id", "15 menit"),
+            ("en", "15 minutes"),
+        ] {
+            let (subject, html, text) = render_otp_parts("482913", lang, &settings);
+            assert!(!subject.contains("482913"));
+            assert!(text.contains("482913"));
+            assert!(text.contains(expected_expiry));
+            assert!(html.contains("482913"));
+            assert!(html.contains("Ada &amp; Bram"));
+        }
+    }
+
+    #[test]
+    fn strips_control_chars_from_subject_and_log_snippets() {
+        assert_eq!(
+            sanitize_header_value("Ada & Bram\r\nBcc: spy@example.test"),
+            "Ada & BramBcc: spy@example.test"
+        );
+        assert_eq!(
+            sanitize_log_snippet("line1\r\nline2\x07", 20),
+            "line1  line2 "
+        );
+    }
 }

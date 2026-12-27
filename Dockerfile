@@ -23,6 +23,7 @@ COPY . .
 
 ARG VERSION=dev
 ARG COMMIT=none
+ENV SPI_BUILD_COMMIT=${COMMIT}
 
 # BuildKit preserves checkout mtimes on COPY, which can be older than the
 # stub build artifacts above. Touch crate inputs so cargo always compiles the

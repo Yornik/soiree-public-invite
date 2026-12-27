@@ -182,6 +182,24 @@ struct SessionHouseholdBody {
     household: Household,
 }
 
+/// Hard upper bound on any HTTP response body read from `soiree` `:8081` so an
+/// unexpected payload cannot OOM the 64 MiB public pod.
+const MAX_BACKEND_RESPONSE_BYTES: usize = 1024 * 1024;
+
+async fn read_capped_bytes(
+    mut resp: reqwest::Response,
+    max_bytes: usize,
+) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
+    while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
+        if out.len().saturating_add(chunk.len()) > max_bytes {
+            return Err(format!("response exceeded {max_bytes} byte limit"));
+        }
+        out.extend_from_slice(&chunk);
+    }
+    Ok(out)
+}
+
 impl HttpSoireeBackend {
     pub fn from_config(config: &Config, metrics: Arc<Metrics>) -> Result<Self, reqwest::Error> {
         let client = Client::builder()
@@ -205,7 +223,13 @@ impl HttpSoireeBackend {
     ) -> Result<T, AppError> {
         let status = resp.status();
         if status.is_success() {
-            let parsed = resp.json::<T>().await.map_err(|e| {
+            let bytes = read_capped_bytes(resp, MAX_BACKEND_RESPONSE_BYTES)
+                .await
+                .map_err(|e| {
+                    self.metrics.record_backend(op, false);
+                    AppError::Backend(format!("{op} body read: {e}"))
+                })?;
+            let parsed = serde_json::from_slice::<T>(&bytes).map_err(|e| {
                 self.metrics.record_backend(op, false);
                 AppError::Backend(format!("{op} invalid json: {e}"))
             })?;
@@ -213,7 +237,10 @@ impl HttpSoireeBackend {
             return Ok(parsed);
         }
 
-        let body_text = resp.text().await.unwrap_or_default();
+        let body_bytes = read_capped_bytes(resp, MAX_BACKEND_RESPONSE_BYTES)
+            .await
+            .unwrap_or_default();
+        let body_text = String::from_utf8_lossy(&body_bytes);
         if status.is_server_error() {
             self.metrics.record_backend(op, false);
         } else {
@@ -222,19 +249,17 @@ impl HttpSoireeBackend {
             self.metrics.record_backend(op, true);
         }
 
-        if let Ok(parsed) = serde_json::from_str::<BackendErrorBody>(&body_text)
-            && !parsed.message.is_empty()
-        {
+        if let Ok(parsed) = serde_json::from_str::<BackendErrorBody>(&body_text) {
             return Err(AppError::from_backend_status(
                 status,
                 &parsed.error,
-                parsed.message,
+                &parsed.message,
             ));
         }
         Err(AppError::from_backend_status(
             status,
             "backend_error",
-            format!("Backend rejected request with status {status}."),
+            &format!("Backend rejected request with status {status}."),
         ))
     }
 
