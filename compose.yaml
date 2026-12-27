@@ -1,0 +1,26 @@
+# Local development helper for running soiree-public-invite against a local
+# soiree private API listener on port 8081. All host ports bind to 127.0.0.1.
+services:
+  soiree-public-invite:
+    build:
+      context: .
+    ports:
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:9090:9090"
+    environment:
+      SPI_LISTEN_ADDR: "0.0.0.0:8080"
+      SPI_METRICS_ADDR: "0.0.0.0:9090"
+      SPI_BASE_URL: "${SPI_BASE_URL:-http://127.0.0.1:8080}"
+      SPI_SOIREE_INTERNAL_URL: "${SPI_SOIREE_INTERNAL_URL:?set SPI_SOIREE_INTERNAL_URL}"
+      SPI_SOIREE_API_TOKEN: "${SPI_SOIREE_API_TOKEN:?set SPI_SOIREE_API_TOKEN}"
+      SPI_EVENT_CACHE_TTL_SECS: "${SPI_EVENT_CACHE_TTL_SECS:-30}"
+      SPI_RESEND_API_KEY: "${SPI_RESEND_API_KEY:-}"
+      SPI_EMAIL_FROM: "${SPI_EMAIL_FROM:-}"
+      SPI_EMAIL_REPLY_TO: "${SPI_EMAIL_REPLY_TO:-}"
+      SPI_REQUIRE_INVITE_CODE: "${SPI_REQUIRE_INVITE_CODE:-false}"
+      SPI_HIDE_PUBLIC_DETAILS: "${SPI_HIDE_PUBLIC_DETAILS:-false}"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL

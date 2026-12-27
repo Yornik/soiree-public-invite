@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Invitation</title>
+  <link rel="stylesheet" href="/assets/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#rsvp-desk" data-i18n="skipToRsvp">Skip to RSVP</a>
+
+  <div class="sheet">
+    <header class="folio-bar">
+      <div class="folio-meta">
+        <span class="folio-mark" id="edition-label">INVITATION</span>
+        <span class="folio-sep" aria-hidden="true">/</span>
+        <span class="folio-status" id="rsvp-status-badge" data-i18n="loading">Loading...</span>
+      </div>
+
+      <nav class="folio-controls" aria-label="Page controls">
+        <div class="lang-switch" role="group" aria-label="Language">
+          <button type="button" class="lang-btn" data-lang="en" aria-pressed="true">EN</button>
+          <button type="button" class="lang-btn" data-lang="nl" aria-pressed="false">NL</button>
+          <button type="button" class="lang-btn" data-lang="id" aria-pressed="false">ID</button>
+        </div>
+        <button type="button" class="folio-action" id="theme-toggle" data-i18n="themeToggle">Ink</button>
+        <a class="folio-action folio-cta" href="#rsvp-desk" data-i18n="jumpRsvp">RSVP</a>
+      </nav>
+    </header>
+
+    <noscript>
+      <div class="notice notice-error" role="alert">
+        JavaScript is required to submit or edit an online RSVP on this page.
+      </div>
+    </noscript>
+
+    <div id="global-error" class="notice notice-error" role="alert" hidden></div>
+
+    <main id="main-content">
+      <!-- Asymmetric Editorial Broadsheet Masthead -->
+      <section class="masthead" aria-labelledby="event-title">
+        <div class="masthead-lead">
+          <p class="eyebrow" id="personal-greeting" hidden></p>
+          <h1 class="display-title" id="event-title">The Celebration</h1>
+          <p class="display-subtitle" id="event-subtitle"></p>
+          <div class="story-copy" id="event-story"></div>
+        </div>
+
+        <aside class="ledger" aria-label="Event details">
+          <dl class="ledger-list">
+            <div class="ledger-row">
+              <dt data-i18n="labelDate">Date</dt>
+              <dd>
+                <span id="detail-date">Date to be announced</span>
+                <a id="ics-link" class="inline-link" href="/event.ics" hidden data-i18n="addCalendar">Add to calendar (.ics)</a>
+              </dd>
+            </div>
+            <div class="ledger-row">
+              <dt data-i18n="labelVenue">Location</dt>
+              <dd>
+                <span id="detail-venue-name">Venue to be announced</span>
+                <span class="ledger-sub" id="detail-venue-address" hidden></span>
+                <span class="ledger-sub" id="detail-venue-notes" hidden></span>
+              </dd>
+            </div>
+            <div class="ledger-row" id="row-dress-code">
+              <dt data-i18n="labelDressCode">Attire</dt>
+              <dd id="detail-dress-code"></dd>
+            </div>
+            <div class="ledger-row" id="row-deadline">
+              <dt data-i18n="labelDeadline">Reply by</dt>
+              <dd id="detail-deadline"></dd>
+            </div>
+            <div class="ledger-row" id="row-gift">
+              <dt data-i18n="labelGifts">Gifts</dt>
+              <dd id="detail-gift"></dd>
+            </div>
+            <div class="ledger-row" id="row-contact" hidden>
+              <dt data-i18n="labelContact">Questions</dt>
+              <dd><a id="detail-contact" class="inline-link" href="#"></a></dd>
+            </div>
+          </dl>
+          <p class="redacted-note" id="redacted-note" hidden data-i18n="detailsRedacted">
+            Venue address and schedule appear once you open your personal invitation below.
+          </p>
+        </aside>
+      </section>
+
+      <!-- Double rule divider -->
+      <hr class="double-rule" id="editorial-divider" hidden>
+
+      <!-- Programme & Practical Notes -->
+      <section class="editorial-columns" id="editorial-section" hidden>
+        <div class="col-programme" id="programme-block" hidden>
+          <div class="section-head">
+            <span class="section-index">I</span>
+            <h2 data-i18n="headingProgramme">Order of the Day</h2>
+          </div>
+          <ol class="timetable" id="schedule-list"></ol>
+        </div>
+
+        <div class="col-faq" id="faq-block" hidden>
+          <div class="section-head">
+            <span class="section-index">II</span>
+            <h2 data-i18n="headingFaq">Practical Notes</h2>
+          </div>
+          <div class="faq-list" id="faq-list"></div>
+        </div>
+      </section>
+
+      <hr class="double-rule">
+
+      <!-- RSVP Desk -->
+      <section class="rsvp-desk" id="rsvp-desk" aria-labelledby="rsvp-heading">
+        <div class="desk-header">
+          <div>
+            <p class="mono-kicker" data-i18n="rsvpKicker">REPLY REGISTER</p>
+            <h2 class="desk-title" id="rsvp-heading" data-i18n="headingRsvp">Respond to Your Invitation</h2>
+          </div>
+          <div class="desk-tabs" role="tablist" aria-label="RSVP mode">
+            <button type="button" role="tab" class="desk-tab" id="tab-respond" aria-selected="true" aria-controls="panel-respond" data-mode="respond">
+              <span class="tab-num">01</span>
+              <span data-i18n="tabRespond">New reply</span>
+            </button>
+            <button type="button" role="tab" class="desk-tab" id="tab-edit" aria-selected="false" aria-controls="panel-edit" data-mode="edit">
+              <span class="tab-num">02</span>
+              <span data-i18n="tabEdit">Edit existing reply</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="rsvp-closed-banner" class="notice notice-warn" role="status" hidden data-i18n="rsvpClosedBanner">
+          The RSVP deadline has passed. You can still verify your email to view your recorded reply.
+        </div>
+
+        <!-- Mode 01: New Reply -->
+        <div id="panel-respond" class="desk-panel" role="tabpanel" aria-labelledby="tab-respond">
+          <!-- Step 1a: Invite code gate -->
+          <form id="lookup-form" class="code-gate" novalidate>
+            <div class="gate-copy">
+              <h3 data-i18n="lookupTitle">Open your household card</h3>
+              <p class="muted" data-i18n="lookupHelp">Enter the invite code printed on your invitation, or open the personal link sent to you.</p>
+            </div>
+            <div class="gate-fields">
+              <label class="field">
+                <span class="field-label" data-i18n="labelInviteCode">Invite code</span>
+                <input id="invite-code-input" name="code" type="text" autocomplete="off" spellcheck="false" placeholder="SHARK-4K9M" required>
+              </label>
+              <button type="submit" class="btn btn-primary" id="lookup-submit" data-i18n="btnOpenInvite">Open invitation</button>
+            </div>
+            <p id="lookup-error" class="field-error" role="alert" hidden></p>
+          </form>
+
+          <!-- Step 1b: Already-responded lock notice (when personal link/code already replied) -->
+          <div id="already-responded-box" class="locked-panel" hidden>
+            <p class="mono-kicker" data-i18n="lockedKicker">REPLY ON FILE</p>
+            <h3 id="locked-household-title"></h3>
+            <p class="muted" id="locked-household-copy"></p>
+            <div class="action-row">
+              <button type="button" class="btn btn-primary" id="locked-send-otp" data-i18n="btnRequestEditCode">Send 6-digit edit code</button>
+              <button type="button" class="btn btn-ghost" id="locked-try-another" data-i18n="btnDifferentCode">Use a different code</button>
+            </div>
+          </div>
+
+          <!-- Step 1c: RSVP Form (used for initial submission AND OTP-authenticated edit) -->
+          <form id="rsvp-form" class="rsvp-form" hidden novalidate>
+            <div class="party-banner">
+              <div>
+                <p class="mono-kicker" id="form-mode-kicker" data-i18n="partyKicker">HOUSEHOLD REPLY</p>
+                <h3 id="party-title"></h3>
+                <p class="muted" id="party-greeting" hidden></p>
+              </div>
+              <div class="party-banner-actions">
+                <button type="button" class="btn btn-ghost" id="btn-sign-out" hidden data-i18n="btnSignOut">Sign out</button>
+                <button type="button" class="btn btn-ghost" id="btn-change-invite" hidden data-i18n="btnDifferentCode">Different code</button>
+              </div>
+            </div>
+
+            <div class="form-row-two" id="open-label-row" hidden>
+              <label class="field">
+                <span class="field-label" data-i18n="labelPartyName">Household or party name</span>
+                <input id="rsvp-household-label" name="household_label" type="text" maxlength="120" autocomplete="organization">
+              </label>
+            </div>
+
+            <fieldset class="guests-fieldset">
+              <legend class="fieldset-head">
+                <span data-i18n="legendGuests">Guests in your party</span>
+                <span class="mono-hint" id="guest-limit-hint"></span>
+              </legend>
+              <div id="guest-rows" class="guest-rows"></div>
+              <button type="button" class="btn btn-secondary" id="add-guest-btn" hidden data-i18n="btnAddGuest">+ Add guest</button>
+            </fieldset>
+
+            <div class="form-row-two">
+              <label class="field" id="email-field-wrap">
+                <span class="field-label" data-i18n="labelEmail">Email address</span>
+                <input id="rsvp-email" name="email" type="email" autocomplete="email" required placeholder="you@example.com">
+                <span class="field-hint" data-i18n="hintEmail">Used for your confirmation and 6-digit edit codes. No password needed.</span>
+              </label>
+              <label class="field">
+                <span class="field-label" data-i18n="labelEmailLang">Email language</span>
+                <select id="rsvp-lang" name="language">
+                  <option value="en">English</option>
+                  <option value="nl">Nederlands</option>
+                  <option value="id">Bahasa Indonesia</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="form-row-two">
+              <label class="field">
+                <span class="field-label" data-i18n="labelSong">Song request (optional)</span>
+                <input id="rsvp-song" name="song_request" type="text" maxlength="200">
+              </label>
+              <label class="field">
+                <span class="field-label" data-i18n="labelNote">Note for the couple (optional)</span>
+                <textarea id="rsvp-message" name="message" rows="2" maxlength="1000"></textarea>
+              </label>
+            </div>
+
+            <div id="rsvp-error" class="notice notice-error" role="alert" hidden></div>
+
+            <div class="form-footer">
+              <button type="submit" class="btn btn-primary" id="rsvp-submit" data-i18n="btnSubmitRsvp">Confirm RSVP</button>
+            </div>
+          </form>
+
+          <!-- Step 1d: Archival Confirmation Receipt -->
+          <div id="receipt-box" class="receipt-box" hidden>
+            <p class="mono-kicker receipt-kicker" id="receipt-status-label" data-i18n="receiptKicker">REPLY RECORDED</p>
+            <h3 class="receipt-heading" id="receipt-heading"></h3>
+            <p class="muted" id="receipt-email-note"></p>
+            <table class="receipt-table">
+              <thead>
+                <tr>
+                  <th data-i18n="colGuest">Guest</th>
+                  <th data-i18n="colStatus">Status</th>
+                  <th data-i18n="colDietary">Dietary</th>
+                </tr>
+              </thead>
+              <tbody id="receipt-guests"></tbody>
+            </table>
+            <div class="action-row">
+              <a id="receipt-ics" class="btn btn-primary" href="/event.ics" hidden data-i18n="addCalendar">Add to calendar (.ics)</a>
+              <button type="button" class="btn btn-secondary" id="receipt-print" data-i18n="btnPrint">Print receipt</button>
+              <button type="button" class="btn btn-ghost" id="receipt-edit" data-i18n="btnEditLater">Edit reply via email code</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Mode 02: Passwordless Email OTP Edit Flow -->
+        <div id="panel-edit" class="desk-panel" role="tabpanel" aria-labelledby="tab-edit" hidden>
+          <div class="otp-grid">
+            <form id="otp-request-form" class="otp-step" novalidate>
+              <p class="mono-kicker">STEP 01</p>
+              <h3 data-i18n="otpStep1Title">Send a 6-digit code</h3>
+              <p class="muted" data-i18n="otpStep1Help">Enter the email address you used when you replied. No password or passkey is needed.</p>
+              <label class="field">
+                <span class="field-label" data-i18n="labelEmail">Email address</span>
+                <input id="otp-email-input" name="email" type="email" autocomplete="email" placeholder="you@example.com" required>
+              </label>
+              <p id="otp-request-status" class="notice notice-ok" role="status" hidden></p>
+              <p id="otp-request-error" class="field-error" role="alert" hidden></p>
+              <button type="submit" class="btn btn-primary" id="otp-request-btn" data-i18n="btnSendCode">Send 6-digit code</button>
+            </form>
+
+            <form id="otp-verify-form" class="otp-step" novalidate>
+              <p class="mono-kicker">STEP 02</p>
+              <h3 data-i18n="otpStep2Title">Enter your code</h3>
+              <p class="muted" data-i18n="otpStep2Help">Codes expire after 10 minutes and work once.</p>
+              <label class="field">
+                <span class="field-label" data-i18n="labelOtpCode">6-digit verification code</span>
+                <input id="otp-code-input" class="otp-input" name="code" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="000000" required>
+              </label>
+              <p id="otp-verify-error" class="field-error" role="alert" hidden></p>
+              <button type="submit" class="btn btn-primary" id="otp-verify-btn" data-i18n="btnVerifyCode">Verify &amp; open reply</button>
+            </form>
+          </div>
+          <p id="otp-disabled-note" class="notice notice-warn" hidden data-i18n="emailDisabledNote">
+            Email verification is not enabled on this server. Contact the organizers to change your reply.
+          </p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="colophon">
+      <span id="colophon-title"></span>
+      <span class="colophon-note" data-i18n="colophonNote">No tracking scripts · No third-party cookies · Passwordless email RSVP</span>
+    </footer>
+  </div>
+
+  <script src="/assets/app.js" defer></script>
+</body>
+</html>

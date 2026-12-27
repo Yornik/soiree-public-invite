@@ -1,0 +1,6 @@
+# Pinned so CI and local builds compile with the same Rust version.
+# Renovate moves this forward together with Cargo.toml's rust-version.
+[toolchain]
+channel = "1.100.1"
+components = ["clippy", "rustfmt"]
+profile = "minimal"
