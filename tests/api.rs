@@ -58,7 +58,7 @@ impl MockBackend {
             invite_code: "ABCD-2345".to_owned(),
             invite_token: "tok-devries-secret".to_owned(),
             greeting: "Dear Jan and Sara".to_owned(),
-            email: String::new(),
+            email: "jan@example.nl".to_owned(),
             language: "nl".to_owned(),
             max_guests: 3,
             invited_segments: vec!["ceremony".to_owned(), "lunch".to_owned()],
@@ -482,10 +482,24 @@ async fn assert_lookup_and_submit(app: &Router, sent_emails: &Arc<Mutex<Vec<Valu
     let body = read_json(resp).await;
     assert_eq!(body.get("already_responded"), Some(&json!(false)));
     assert_eq!(body.get("label"), Some(&json!("Family De Vries")));
+    assert!(body.get("email").is_none());
     assert_eq!(
         body.get("guests").and_then(Value::as_array).unwrap().len(),
         2
     );
+
+    // High-entropy `/i/<token>` link returns the household email before reply
+    // so the RSVP form can prefill it.
+    let resp = post_json(
+        app,
+        "/api/v1/invite/lookup",
+        &json!({"token": "tok-devries-secret"}),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let token_body = read_json(resp).await;
+    assert_eq!(token_body.get("already_responded"), Some(&json!(false)));
+    assert_eq!(token_body.get("email"), Some(&json!("jan@example.nl")));
 
     let submit_payload = json!({
         "invite_code": "ABCD-2345",
@@ -512,7 +526,24 @@ async fn assert_lookup_and_submit(app: &Router, sent_emails: &Arc<Mutex<Vec<Valu
     let locked = read_json(resp).await;
     assert_eq!(locked.get("already_responded"), Some(&json!(true)));
     assert!(locked.get("guests").is_none());
+    assert!(locked.get("email").is_none());
     assert_eq!(locked.get("masked_email"), Some(&json!("j***@example.nl")));
+
+    // After the household replies, `/i/<token>` must stop returning the full email.
+    let resp = post_json(
+        app,
+        "/api/v1/invite/lookup",
+        &json!({"token": "tok-devries-secret"}),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let locked_token = read_json(resp).await;
+    assert_eq!(locked_token.get("already_responded"), Some(&json!(true)));
+    assert!(locked_token.get("email").is_none());
+    assert_eq!(
+        locked_token.get("masked_email"),
+        Some(&json!("j***@example.nl"))
+    );
 }
 
 async fn assert_otp_login(app: &Router, sent_emails: &Arc<Mutex<Vec<Value>>>) -> String {
