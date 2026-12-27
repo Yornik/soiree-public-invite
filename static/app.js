@@ -22,6 +22,8 @@
       labelDate: "Date",
       addCalendar: "Add to calendar (.ics)",
       labelVenue: "Location",
+      openInMaps: "Open in maps",
+      openStreetMap: "OpenStreetMap",
       labelDressCode: "Attire",
       labelDeadline: "Reply by",
       labelGifts: "Gifts",
@@ -106,6 +108,8 @@
       labelDate: "Datum",
       addCalendar: "Zet in agenda (.ics)",
       labelVenue: "Locatie",
+      openInMaps: "Open in kaarten",
+      openStreetMap: "OpenStreetMap",
       labelDressCode: "Kleding",
       labelDeadline: "Reageer voor",
       labelGifts: "Cadeaus",
@@ -190,6 +194,8 @@
       labelDate: "Tanggal",
       addCalendar: "Tambah ke kalender (.ics)",
       labelVenue: "Lokasi",
+      openInMaps: "Buka di peta",
+      openStreetMap: "OpenStreetMap",
       labelDressCode: "Busana",
       labelDeadline: "Balas sebelum",
       labelGifts: "Hadiah",
@@ -406,10 +412,24 @@
 
     $("detail-venue-name").textContent = s.venue_name || "";
     const addrParts = [s.venue_address, s.venue_city].filter((v) => v && v.trim());
-    $("detail-venue-address").textContent = addrParts.join(", ");
+    const addrText = addrParts.join(", ");
+    $("detail-venue-address").textContent = addrText;
     $("detail-venue-address").hidden = addrParts.length === 0;
     $("detail-venue-notes").textContent = s.venue_notes || "";
     $("detail-venue-notes").hidden = !s.venue_notes;
+
+    const mapLinks = $("venue-map-links");
+    const canMap = addrParts.length > 0 && !(state.capabilities && state.capabilities.details_redacted);
+    if (canMap) {
+      const encoded = encodeURIComponent(addrText);
+      const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+        (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+      $("venue-map-link").href = isIOS
+        ? `https://maps.apple.com/?q=${encoded}`
+        : `geo:0,0?q=${encoded}`;
+      $("venue-osm-link").href = `https://www.openstreetmap.org/search?query=${encoded}`;
+    }
+    mapLinks.hidden = !canMap;
 
     $("detail-dress-code").textContent = s.dress_code || "";
     $("row-dress-code").hidden = !s.dress_code;
