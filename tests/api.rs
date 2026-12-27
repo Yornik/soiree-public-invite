@@ -1194,7 +1194,7 @@ async fn spawn_mock_osm() -> (
                 let g_hits = Arc::clone(&g_hits);
                 async move {
                     g_hits.fetch_add(1, Ordering::SeqCst);
-                    axum::Json(json!([{ "lat": "52.0529404", "lon": "4.3237901" }]))
+                    axum::Json(json!([{ "lat": "52.0905522", "lon": "5.1101284" }]))
                 }
             }),
         )
@@ -1256,7 +1256,7 @@ async fn venue_map_proxies_and_caches_and_respects_redaction() {
     assert!(
         meta.get("osm_url")
             .and_then(Value::as_str)
-            .is_some_and(|u| u.contains("mlat=52.05294") && u.contains("mlon=4.32379"))
+            .is_some_and(|u| u.contains("mlat=52.09055") && u.contains("mlon=5.11013"))
     );
     let r2 = app
         .clone()

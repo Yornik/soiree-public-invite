@@ -12,7 +12,7 @@ Stateless public invitation and RSVP frontend for `soiree`.
 
 ## Screenshots
 
-All screenshots below show synthetic sample data (`Ada & Bram`). GitHub selects the dark or light image automatically from your theme. A **Paper / Ink** toggle in the header lets each guest switch theme at any time.
+All screenshots below show synthetic sample data (`Bram & Raka`). GitHub selects the dark or light image automatically from your theme. A **Paper / Ink** toggle in the header lets each guest switch theme at any time.
 
 ### Invitation
 

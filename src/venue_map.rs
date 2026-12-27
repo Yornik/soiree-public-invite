@@ -432,14 +432,14 @@ mod tests {
 
     #[test]
     fn tile_grid_centers_pin_inside_middle_tile() {
-        let (tiles, pin_x, pin_y) = tile_grid(52.052_940_4, 4.323_790_1, MAP_ZOOM);
+        let (tiles, pin_x, pin_y) = tile_grid(52.090_552_2, 5.110_128_4, MAP_ZOOM);
         assert!((33.33..66.67).contains(&pin_x));
         assert!((33.33..66.67).contains(&pin_y));
-        // Rijswijk (52.0529404, 4.3237901) at zoom 16 lies in tile (33555, 21631), index 4 in 3x3.
+        // Utrecht Centraal (52.0905522, 5.1101284) at zoom 16 lies in tile (33698, 21620), index 4 in 3x3.
         let center = tiles.get(4).copied().unwrap_or(TileCoord { x: 0, y: 0 });
-        assert_eq!(center.x, 33_555);
-        assert_eq!(center.y, 21_631);
-        assert_eq!(tiles.first().map(|t| (t.x, t.y)), Some((33_554, 21_630)));
-        assert_eq!(tiles.last().map(|t| (t.x, t.y)), Some((33_556, 21_632)));
+        assert_eq!(center.x, 33_698);
+        assert_eq!(center.y, 21_620);
+        assert_eq!(tiles.first().map(|t| (t.x, t.y)), Some((33_697, 21_619)));
+        assert_eq!(tiles.last().map(|t| (t.x, t.y)), Some((33_699, 21_621)));
     }
 }
