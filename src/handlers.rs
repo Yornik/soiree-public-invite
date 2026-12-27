@@ -255,6 +255,8 @@ pub struct LookupResponse {
     pub label: String,
     pub greeting: String,
     pub masked_email: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
     pub language: String,
     pub max_guests: i32,
     pub invited_segments: Vec<String>,
@@ -294,6 +296,7 @@ pub async fn lookup_invite(
         ));
     }
 
+    let has_token = token.is_some();
     let household = state
         .backend
         .lookup_invite(&BackendLookupRequest { code, token })
@@ -321,6 +324,7 @@ pub async fn lookup_invite(
             label: household.label,
             greeting: household.greeting,
             masked_email,
+            email: None,
             language: household.language,
             max_guests: household.max_guests,
             invited_segments: household.invited_segments,
@@ -331,11 +335,20 @@ pub async fn lookup_invite(
         }));
     }
 
+    // Only prefill the unmasked email for a high-entropy `/i/<token>` link
+    // before the initial reply, never for short invite codes.
+    let email = if has_token && !household.email.trim().is_empty() {
+        Some(household.email)
+    } else {
+        None
+    };
+
     Ok(Json(LookupResponse {
         already_responded: false,
         label: household.label,
         greeting: household.greeting,
         masked_email,
+        email,
         language: household.language,
         max_guests: household.max_guests,
         invited_segments: household.invited_segments,

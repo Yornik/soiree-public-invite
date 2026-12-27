@@ -773,6 +773,7 @@
       openSignup: false,
       label: res.label,
       greeting: res.greeting,
+      email: res.email || "",
       maxGuests: res.max_guests,
       guests: res.guests,
       language: res.language,
