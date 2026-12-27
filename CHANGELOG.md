@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.0](https://github.com/Yornik/soiree-public-invite/compare/v0.2.0...v0.3.0) (2026-12-27)
+
+
+### Features
+
+* prefill RSVP email when opening an invite token link ([7623c82](https://github.com/Yornik/soiree-public-invite/commit/7623c82b3ecff47a26a922139849b4675b9c619d569fae21b147e169712bf1cd))
+* prefill RSVP email when opening an invite token link ([c086333](https://github.com/Yornik/soiree-public-invite/commit/c08633329ce95b073b300372b538f00ae49fdf82d23ea413b052cc366dd26a26))
+
 ## [0.2.0](https://github.com/Yornik/soiree-public-invite/compare/v0.1.2...v0.2.0) (2026-12-27)
 
 
