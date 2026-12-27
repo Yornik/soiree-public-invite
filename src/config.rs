@@ -65,7 +65,7 @@ impl Config {
             parse_http_url(&url, "SPI_SOIREE_INTERNAL_URL", &mut errors)
         } else {
             errors.push(
-                "SPI_SOIREE_INTERNAL_URL is required (for example http://soiree-internal.sharkwedding.svc.cluster.local:8081)"
+                "SPI_SOIREE_INTERNAL_URL is required (for example http://soiree-internal.soiree.svc.cluster.local:8081)"
                     .to_owned(),
             );
             String::new()
@@ -105,15 +105,23 @@ impl Config {
             &mut errors,
         );
 
-        let email_from = non_empty(entries, "SPI_EMAIL_FROM");
+        let email_from = validate_header_opt(
+            non_empty(entries, "SPI_EMAIL_FROM"),
+            "SPI_EMAIL_FROM",
+            &mut errors,
+        );
         if resend_api_key.is_some() && email_from.is_none() {
             errors.push(
-                "SPI_EMAIL_FROM is required when SPI_RESEND_API_KEY is set (for example Wedding <rsvp@example.com>)"
+                "SPI_EMAIL_FROM is required when SPI_RESEND_API_KEY is set (for example Event RSVP <rsvp@example.com>)"
                     .to_owned(),
             );
         }
 
-        let email_reply_to = non_empty(entries, "SPI_EMAIL_REPLY_TO");
+        let email_reply_to = validate_header_opt(
+            non_empty(entries, "SPI_EMAIL_REPLY_TO"),
+            "SPI_EMAIL_REPLY_TO",
+            &mut errors,
+        );
         let require_invite_code = parse_bool(entries, "SPI_REQUIRE_INVITE_CODE", true, &mut errors);
         let hide_public_details =
             parse_bool(entries, "SPI_HIDE_PUBLIC_DETAILS", false, &mut errors);
@@ -145,6 +153,18 @@ impl Config {
     pub fn uses_https(&self) -> bool {
         self.base_url.starts_with("https://")
     }
+
+    /// Returns the canonical ASCII origin (`scheme://host[:port]`) of
+    /// `SPI_BASE_URL` for strict same-origin CSRF checks.
+    pub fn expected_origin(&self) -> Option<String> {
+        let parsed = reqwest::Url::parse(&self.base_url).ok()?;
+        let host = parsed.host_str()?;
+        let scheme = parsed.scheme();
+        match parsed.port() {
+            Some(port) => Some(format!("{scheme}://{host}:{port}")),
+            None => Some(format!("{scheme}://{host}")),
+        }
+    }
 }
 
 fn non_empty(entries: &BTreeMap<String, String>, key: &str) -> Option<String> {
@@ -152,6 +172,19 @@ fn non_empty(entries: &BTreeMap<String, String>, key: &str) -> Option<String> {
         .get(key)
         .map(|v| v.trim().to_owned())
         .filter(|v| !v.is_empty())
+}
+
+fn validate_header_opt(
+    value: Option<String>,
+    key: &str,
+    errors: &mut Vec<String>,
+) -> Option<String> {
+    if let Some(ref v) = value
+        && v.chars().any(char::is_control)
+    {
+        errors.push(format!("{key} must not contain control characters"));
+    }
+    value
 }
 
 fn parse_socket_addr(
@@ -179,8 +212,28 @@ fn parse_socket_addr(
 
 fn parse_http_url(raw: &str, key: &str, errors: &mut Vec<String>) -> String {
     let trimmed = raw.trim().trim_end_matches('/').to_owned();
-    if !(trimmed.starts_with("http://") || trimmed.starts_with("https://")) {
-        errors.push(format!("{key} must start with http:// or https://"));
+    if trimmed.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        errors.push(format!(
+            "{key} must not contain whitespace or control characters"
+        ));
+        return trimmed;
+    }
+    match reqwest::Url::parse(&trimmed) {
+        Ok(parsed) => {
+            let scheme = parsed.scheme();
+            if scheme != "http" && scheme != "https" {
+                errors.push(format!("{key} must use http:// or https://"));
+            }
+            if parsed.host_str().is_none() {
+                errors.push(format!("{key} must include a hostname"));
+            }
+            if !parsed.username().is_empty() || parsed.password().is_some() {
+                errors.push(format!("{key} must not embed credentials"));
+            }
+        }
+        Err(err) => {
+            errors.push(format!("{key} is not a valid URL: {err}"));
+        }
     }
     trimmed
 }
@@ -279,5 +332,35 @@ mod tests {
         map.insert("SPI_RESEND_API_KEY".to_owned(), "re_test_123".to_owned());
         let errs = Config::from_entries(&map).expect_err("must fail");
         assert!(errs.iter().any(|e| e.contains("SPI_EMAIL_FROM")));
+    }
+
+    #[test]
+    fn rejects_invalid_urls_credentials_and_header_control_chars() {
+        let mut map = valid_entries();
+        map.insert(
+            "SPI_BASE_URL".to_owned(),
+            "https://user:pass@rsvp.example.test".to_owned(),
+        );
+        map.insert(
+            "SPI_EMAIL_FROM".to_owned(),
+            "Event\r\nBcc: spy@example.test".to_owned(),
+        );
+        let errs = Config::from_entries(&map).expect_err("must fail");
+        assert!(errs.iter().any(|e| e.contains("SPI_BASE_URL")));
+        assert!(errs.iter().any(|e| e.contains("SPI_EMAIL_FROM")));
+    }
+
+    #[test]
+    fn computes_expected_origin_from_base_url() {
+        let mut map = valid_entries();
+        map.insert(
+            "SPI_BASE_URL".to_owned(),
+            "https://rsvp.example.test/subpath/".to_owned(),
+        );
+        let cfg = Config::from_entries(&map).expect("valid config");
+        assert_eq!(
+            cfg.expected_origin().as_deref(),
+            Some("https://rsvp.example.test")
+        );
     }
 }

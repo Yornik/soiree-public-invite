@@ -2,7 +2,10 @@
 //! download, invite code lookup, initial RSVP submission, and passwordless
 //! 6-digit email OTP verification for editing existing RSVPs.
 
-use std::{net::SocketAddr, sync::atomic::Ordering};
+use std::{
+    net::{IpAddr, Ipv4Addr, SocketAddr},
+    sync::atomic::Ordering,
+};
 
 use axum::{
     Json,
@@ -31,8 +34,11 @@ use crate::{
     state::AppState,
 };
 
-/// Cookie carrying the short-lived OTP-verified guest edit session.
+/// Cookie carrying the short-lived OTP-verified guest edit session over HTTP.
 pub const SESSION_COOKIE_NAME: &str = "spi_guest_session";
+
+/// Host-locked session cookie name used whenever `SPI_BASE_URL` uses HTTPS.
+pub const HOST_SESSION_COOKIE_NAME: &str = "__Host-spi_guest_session";
 
 /// Embedded frontend assets compiled straight into the static binary.
 #[derive(RustEmbed)]
@@ -223,6 +229,15 @@ pub async fn lookup_invite(
     if household.responded_at.is_some() {
         // Never leak private dietary notes, allergies, or personal messages
         // over an unauthenticated invite link once the household has replied.
+        // Also redact venue and schedule details when `SPI_HIDE_PUBLIC_DETAILS`
+        // is enabled and the caller does not hold a verified session cookie.
+        let event_view = if state.config.hide_public_details
+            && session_household(&state, &headers).await?.is_none()
+        {
+            redact_event(event)
+        } else {
+            event
+        };
         return Ok(Json(LookupResponse {
             already_responded: true,
             label: household.label,
@@ -234,7 +249,7 @@ pub async fn lookup_invite(
             responded_at: household.responded_at,
             guests: None,
             invite_code: None,
-            event: Some(event),
+            event: Some(event_view),
         }));
     }
 
@@ -432,30 +447,61 @@ pub async fn request_otp(
         None
     };
 
-    let issued = state
+    // Fetch the cached event settings before calling `create_otp` so cache-miss
+    // error paths never diverge based on whether an email exists.
+    let event = state
+        .event_cache
+        .get_or_fetch(state.backend.as_ref(), &state.metrics)
+        .await?;
+
+    let issued = match state
         .backend
         .create_otp(&BackendOtpCreateRequest {
             email,
             invite_token,
         })
-        .await?;
+        .await
+    {
+        Ok(res) => Some(res),
+        Err(AppError::TooManyRequests { .. }) => {
+            // Do not distinguish an existing rate-limited email from an unknown
+            // email; both return the identical 202 Accepted response.
+            state.metrics.record_rate_limited("otp");
+            log::info!("suppressed backend per-email OTP rate limit to prevent email enumeration");
+            None
+        }
+        Err(err) => return Err(err),
+    };
 
-    if issued.issued && !issued.email.is_empty() && !issued.code.is_empty() {
-        let event = state
-            .event_cache
-            .get_or_fetch(state.backend.as_ref(), &state.metrics)
-            .await?;
+    if let Some(issued) = issued
+        && issued.issued
+        && !issued.email.is_empty()
+        && !issued.code.is_empty()
+    {
         let lang = req
             .language
             .as_deref()
             .and_then(|l| validate_language(l).ok())
             .or_else(|| validate_language(&issued.language).ok())
             .unwrap_or_else(|| "en".to_owned());
-        let outcome = state
-            .mailer
-            .send_otp(&issued.email, &issued.code, &lang, &event.settings)
-            .await;
-        state.metrics.record_mail("otp", outcome);
+
+        // Dispatch OTP delivery asynchronously behind a bounded semaphore so
+        // HTTP response latency does not leak whether the address exists.
+        if let Some(permit) = state.mailer.try_acquire_otp_permit() {
+            let mailer = state.mailer.clone();
+            let metrics = state.metrics.clone();
+            let settings = event.settings;
+            tokio::spawn(async move {
+                let _permit = permit;
+                let outcome = mailer
+                    .send_otp(&issued.email, &issued.code, &lang, &settings)
+                    .await;
+                metrics.record_mail("otp", outcome);
+            });
+        } else {
+            log::warn!("dropping OTP email dispatch: concurrency semaphore saturated");
+            state.metrics.record_mail("otp", MailOutcome::Failed);
+        }
     }
 
     Ok((
@@ -572,7 +618,10 @@ pub async fn verify_otp(
         }
         Err(err) => {
             match &err {
-                AppError::TooManyRequests { .. } => {
+                AppError::TooManyRequests { .. }
+                | AppError::Unauthorized {
+                    code: "otp_locked", ..
+                } => {
                     state
                         .metrics
                         .otp_verified_locked
@@ -693,13 +742,20 @@ pub async fn logout_rsvp(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
-    if let Some(raw) = extract_cookie(&headers, SESSION_COOKIE_NAME) {
+    let secure = state.config.uses_https();
+    if let Some(raw) = extract_session_cookie(&headers, secure) {
         let _ = state.backend.logout_session(&raw).await;
     }
-    let clear = build_session_cookie("", 0, state.config.uses_https());
+    let clear = build_session_cookie("", 0, secure);
     let mut response = StatusCode::NO_CONTENT.into_response();
     if let Ok(val) = HeaderValue::from_str(&clear) {
-        response.headers_mut().insert(header::SET_COOKIE, val);
+        response.headers_mut().append(header::SET_COOKIE, val);
+    }
+    if secure && extract_cookie(&headers, SESSION_COOKIE_NAME).is_some() {
+        let legacy_clear = build_named_cookie(SESSION_COOKIE_NAME, "", 0, true);
+        if let Ok(val) = HeaderValue::from_str(&legacy_clear) {
+            response.headers_mut().append(header::SET_COOKIE, val);
+        }
     }
     Ok(response)
 }
@@ -710,13 +766,13 @@ fn enforce_rate_limit(
     headers: &HeaderMap,
     extensions: &Extensions,
 ) -> Result<(), AppError> {
-    let key = client_key(headers, extensions, state.config.trust_proxy_headers);
+    let ip = client_ip(headers, extensions, state.config.trust_proxy_headers);
     let limiter = match scope {
         "lookup" => &state.limiters.lookup,
         "rsvp" => &state.limiters.rsvp,
         _ => &state.limiters.otp,
     };
-    if let Err(retry_after) = limiter.check(&key) {
+    if let Err(retry_after) = limiter.check(ip) {
         state.metrics.record_rate_limited(scope);
         return Err(AppError::too_many_requests(
             "rate_limited",
@@ -727,29 +783,41 @@ fn enforce_rate_limit(
     Ok(())
 }
 
-fn client_key(headers: &HeaderMap, extensions: &Extensions, trust_proxy_headers: bool) -> String {
+/// Extract the client IP address for rate limiting.
+///
+/// When `SPI_TRUST_PROXY_HEADERS` is enabled behind a single trusted reverse
+/// proxy (Traefik), prefer `X-Real-IP` (overwritten from the TCP peer by the
+/// edge proxy) and otherwise take the rightmost valid [`IpAddr`] across all
+/// `X-Forwarded-For` header values so attacker-supplied leftmost tokens cannot
+/// spoof a fresh rate-limit key.
+fn client_ip(headers: &HeaderMap, extensions: &Extensions, trust_proxy_headers: bool) -> IpAddr {
     if trust_proxy_headers {
-        if let Some(xff) = headers
-            .get("x-forwarded-for")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|s| s.split(',').next())
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
-            return xff.to_owned();
-        }
-        if let Some(real_ip) = headers
+        if let Some(ip) = headers
             .get("x-real-ip")
             .and_then(|v| v.to_str().ok())
             .map(str::trim)
-            .filter(|s| !s.is_empty())
+            .and_then(|s| s.parse::<IpAddr>().ok())
         {
-            return real_ip.to_owned();
+            return ip;
+        }
+        let mut rightmost_xff: Option<IpAddr> = None;
+        for value in headers.get_all("x-forwarded-for") {
+            let Ok(raw) = value.to_str() else {
+                continue;
+            };
+            for token in raw.split(',') {
+                if let Ok(ip) = token.trim().parse::<IpAddr>() {
+                    rightmost_xff = Some(ip);
+                }
+            }
+        }
+        if let Some(ip) = rightmost_xff {
+            return ip;
         }
     }
     extensions
         .get::<ConnectInfo<SocketAddr>>()
-        .map_or_else(|| "local".to_owned(), |c| c.0.ip().to_string())
+        .map_or(IpAddr::V4(Ipv4Addr::LOCALHOST), |c| c.0.ip())
 }
 
 fn receipt_from_household(
@@ -786,7 +854,7 @@ async fn session_household(
     state: &AppState,
     headers: &HeaderMap,
 ) -> Result<Option<Household>, AppError> {
-    let Some(raw) = extract_cookie(headers, SESSION_COOKIE_NAME) else {
+    let Some(raw) = extract_session_cookie(headers, state.config.uses_https()) else {
         return Ok(None);
     };
     state.backend.get_session_household(&raw).await
@@ -796,7 +864,7 @@ async fn require_session(
     state: &AppState,
     headers: &HeaderMap,
 ) -> Result<(String, Household), AppError> {
-    let Some(raw) = extract_cookie(headers, SESSION_COOKIE_NAME) else {
+    let Some(raw) = extract_session_cookie(headers, state.config.uses_https()) else {
         return Err(AppError::unauthorized(
             "session_required",
             "Verify your email with a 6-digit code to edit your RSVP.",
@@ -809,6 +877,13 @@ async fn require_session(
         ));
     };
     Ok((raw, household))
+}
+
+fn extract_session_cookie(headers: &HeaderMap, secure: bool) -> Option<String> {
+    if secure && let Some(host_val) = extract_cookie(headers, HOST_SESSION_COOKIE_NAME) {
+        return Some(host_val);
+    }
+    extract_cookie(headers, SESSION_COOKIE_NAME)
 }
 
 fn extract_cookie(headers: &HeaderMap, name: &str) -> Option<String> {
@@ -830,9 +905,17 @@ fn extract_cookie(headers: &HeaderMap, name: &str) -> Option<String> {
 }
 
 fn build_session_cookie(value: &str, max_age_secs: i64, secure: bool) -> String {
-    let mut cookie = format!(
-        "{SESSION_COOKIE_NAME}={value}; HttpOnly; SameSite=Lax; Path=/; Max-Age={max_age_secs}"
-    );
+    let name = if secure {
+        HOST_SESSION_COOKIE_NAME
+    } else {
+        SESSION_COOKIE_NAME
+    };
+    build_named_cookie(name, value, max_age_secs, secure)
+}
+
+fn build_named_cookie(name: &str, value: &str, max_age_secs: i64, secure: bool) -> String {
+    let mut cookie =
+        format!("{name}={value}; HttpOnly; SameSite=Strict; Path=/; Max-Age={max_age_secs}");
     if secure {
         cookie.push_str("; Secure");
     }

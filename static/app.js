@@ -792,7 +792,19 @@
 
   function extractTokenFromPath() {
     const match = window.location.pathname.match(/^\/i\/([^/?#]+)$/);
-    return match ? decodeURIComponent(match[1]) : null;
+    if (!match) {
+      return null;
+    }
+    let decoded = null;
+    try {
+      decoded = decodeURIComponent(match[1]);
+    } catch {
+      decoded = null;
+    }
+    if (decoded && window.history && typeof window.history.replaceState === "function") {
+      window.history.replaceState(null, "", "/");
+    }
+    return decoded;
   }
 
   function bindEvents() {
