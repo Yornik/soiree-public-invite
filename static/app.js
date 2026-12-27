@@ -1135,11 +1135,18 @@
 
   window.addEventListener("resize", layoutVenueMap);
 
+  function isAppleMobile() {
+    return /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  }
+
+  function isMobilePlatform() {
+    return isAppleMobile() || /Android|Mobile/i.test(navigator.userAgent);
+  }
+
   function buildNativeMapHref(addrText) {
     const encoded = encodeURIComponent(addrText);
-    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
-      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-    return isIOS
+    return isAppleMobile()
       ? `https://maps.apple.com/?q=${encoded}`
       : `geo:0,0?q=${encoded}`;
   }
@@ -1227,7 +1234,18 @@
     $("venue-map-title").textContent = venueName || addrText;
     $("venue-map-address").textContent = venueName ? addrText : "";
     $("venue-map-address").hidden = !venueName;
-    $("venue-map-frame-link").href = osmUrl;
+    const frameLink = $("venue-map-frame-link");
+    if (isMobilePlatform()) {
+      frameLink.href = nativeHref;
+      frameLink.removeAttribute("target");
+      frameLink.removeAttribute("rel");
+      frameLink.setAttribute("aria-label", t("openInMaps"));
+    } else {
+      frameLink.href = osmUrl;
+      frameLink.setAttribute("target", "_blank");
+      frameLink.setAttribute("rel", "noopener noreferrer");
+      frameLink.setAttribute("aria-label", t("openStreetMap"));
+    }
     $("venue-map-card-link").href = nativeHref;
     $("venue-map-card-osm").href = osmUrl;
     $("venue-osm-link").href = osmUrl;
