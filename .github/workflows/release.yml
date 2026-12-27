@@ -164,7 +164,7 @@ jobs:
             "soiree-public-invite-${TAG}-sbom.spdx.json" > /dev/null
           echo "extracted SBOM for ${IMAGE}@${DIGEST}"
 
-      - name: Attach the SBOM to the GitHub Release
+      - name: Attach the SBOM and publish the GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
@@ -172,3 +172,4 @@ jobs:
         run: |
           set -euo pipefail
           gh release upload "$TAG" "soiree-public-invite-${TAG}-sbom.spdx.json" --clobber
+          gh release edit "$TAG" --draft=false
