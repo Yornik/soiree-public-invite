@@ -1227,7 +1227,7 @@
     $("venue-map-title").textContent = venueName || addrText;
     $("venue-map-address").textContent = venueName ? addrText : "";
     $("venue-map-address").hidden = !venueName;
-    $("venue-map-frame-link").href = nativeHref;
+    $("venue-map-frame-link").href = osmUrl;
     $("venue-map-card-link").href = nativeHref;
     $("venue-map-card-osm").href = osmUrl;
     $("venue-osm-link").href = osmUrl;
