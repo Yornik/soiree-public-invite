@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.2.0](https://github.com/Yornik/soiree-public-invite/compare/v0.1.2...v0.2.0) (2026-12-27)
+
+
+### Features
+
+* add server-proxied editorial venue map with zero external browser origins ([d2e81a8](https://github.com/Yornik/soiree-public-invite/commit/d2e81a8b73a39c7da5cdcee338d1e7fed2e33f25fa6480b6668b2cd43b9ae78b))
+* add venue map links and compact server-proxied map ([3d7139a](https://github.com/Yornik/soiree-public-invite/commit/3d7139a60e415e003aafac62794967dbc8d9bb66e144e643135a1c251df7e735))
+* open geo/Apple Maps on mobile and OpenStreetMap on desktop ([90a2334](https://github.com/Yornik/soiree-public-invite/commit/90a2334e17c61ed6a2fd60497b8397d69de7c80dde492f74511ef039beb458d3))
+* open OpenStreetMap pin when clicking embedded map image ([932b07b](https://github.com/Yornik/soiree-public-invite/commit/932b07b0d7cc8a7b47e1ac770130c68e86ca59ba54710ae863b184225e7f3e9d))
+* **ui:** link venue address to geo: and OpenStreetMap ([7926f37](https://github.com/Yornik/soiree-public-invite/commit/7926f37a83de74a3723cb6d6b7666e9e849942c412d02e88ba3f578d58787d19))
+
 ## [0.1.2](https://github.com/Yornik/soiree-public-invite/compare/v0.1.1...v0.1.2) (2026-12-27)
 
 
