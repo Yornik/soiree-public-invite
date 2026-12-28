@@ -424,11 +424,11 @@
     const mapLinks = $("venue-map-links");
     const canMap = addrParts.length > 0 && !(state.capabilities && state.capabilities.details_redacted);
     if (canMap) {
-      const nativeHref = buildNativeMapHref(addrText);
+      const mapsHref = buildMapsHref(addrText);
       const osmSearchHref = `https://www.openstreetmap.org/search?query=${encodeURIComponent(addrText)}`;
-      $("venue-map-link").href = nativeHref;
+      applyMapLink($("venue-map-link"), mapsHref, !isMobilePlatform());
       $("venue-osm-link").href = osmSearchHref;
-      loadVenueMap(s.venue_name || "", addrText, nativeHref, osmSearchHref);
+      loadVenueMap(s.venue_name || "", addrText, mapsHref, osmSearchHref);
     } else {
       resetVenueMap();
     }
@@ -1145,11 +1145,26 @@
     return isAppleMobile() || /Android|Mobile/i.test(navigator.userAgent);
   }
 
-  function buildNativeMapHref(addrText) {
+  function buildMapsHref(addrText) {
     const encoded = encodeURIComponent(addrText);
-    return isAppleMobile()
-      ? `https://maps.apple.com/?q=${encoded}`
-      : `geo:0,0?q=${encoded}`;
+    if (isAppleMobile()) {
+      return `https://maps.apple.com/?q=${encoded}`;
+    }
+    if (isMobilePlatform()) {
+      return `geo:0,0?q=${encoded}`;
+    }
+    return `https://www.google.com/maps/search/?api=1&query=${encoded}`;
+  }
+
+  function applyMapLink(el, href, openInNewTab) {
+    el.href = href;
+    if (openInNewTab) {
+      el.setAttribute("target", "_blank");
+      el.setAttribute("rel", "noopener noreferrer");
+    } else {
+      el.removeAttribute("target");
+      el.removeAttribute("rel");
+    }
   }
 
   function formatCoords(lat, lon) {
@@ -1171,7 +1186,7 @@
     }
   }
 
-  async function loadVenueMap(venueName, addrText, nativeHref, osmSearchHref) {
+  async function loadVenueMap(venueName, addrText, mapsHref, osmSearchHref) {
     const key = `${venueName}|${addrText}`;
     if (loadedVenueMapKey === key) {
       return;
@@ -1236,18 +1251,15 @@
     $("venue-map-address").textContent = venueName ? addrText : "";
     $("venue-map-address").hidden = !venueName;
     const frameLink = $("venue-map-frame-link");
-    if (isMobilePlatform()) {
-      frameLink.href = nativeHref;
-      frameLink.removeAttribute("target");
-      frameLink.removeAttribute("rel");
+    const isMobile = isMobilePlatform();
+    if (isMobile) {
+      applyMapLink(frameLink, mapsHref, false);
       frameLink.setAttribute("aria-label", t("openInMaps"));
     } else {
-      frameLink.href = osmUrl;
-      frameLink.setAttribute("target", "_blank");
-      frameLink.setAttribute("rel", "noopener noreferrer");
+      applyMapLink(frameLink, osmUrl, true);
       frameLink.setAttribute("aria-label", t("openStreetMap"));
     }
-    $("venue-map-card-link").href = nativeHref;
+    applyMapLink($("venue-map-card-link"), mapsHref, !isMobile);
     $("venue-map-card-osm").href = osmUrl;
     $("venue-osm-link").href = osmUrl;
     $("venue-map-attr").href = attrUrl;
