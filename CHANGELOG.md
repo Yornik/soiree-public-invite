@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.1](https://github.com/Yornik/soiree-public-invite/compare/v0.3.0...v0.3.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **ui:** open Google Maps for desktop "Open in maps" links ([b7396a8](https://github.com/Yornik/soiree-public-invite/commit/b7396a8911f6450f5f8c0f0a0382b45fed5821df67057c735ca664f198ccccdb))
+* **ui:** open Google Maps for desktop "Open in maps" links ([b83db4f](https://github.com/Yornik/soiree-public-invite/commit/b83db4f2ab8d03095538f21f2afe8811d42ca1b34d76bc815cecd16d35b22777))
+
 ## [0.3.0](https://github.com/Yornik/soiree-public-invite/compare/v0.2.0...v0.3.0) (2026-12-27)
 
 
